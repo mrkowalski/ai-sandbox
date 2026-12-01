@@ -25,9 +25,9 @@ Host checklist (1.1 and 1.2 are done; 1.3 needs redoing under its new wording)
      - An unapproved project fails with the "run sbx --up once" message.
      - [x] sbx-acp.sh opencode in a claude-only project fails, naming claude.
   5. 4.1
-     - VERIFIED with tools =, with tools = claude, with tools = claude opencode, and with tools = opencode (check 3 should now probe models.opencode.ai).
-     - VERIFIED with allow = example.com.
-     - VERIFIED after disabling opencode in a project that used it.
+     - [x] with tools =, with tools = claude, with tools = claude opencode, and with tools = opencode (check 3 should now probe models.opencode.ai).
+     - [x] with allow = example.com.
+     - [x] after disabling opencode in a project that used it.
   6. 4.2
      - [x] Every new check passes.
      - [x] touch .sbx/x inside the container fails.
@@ -38,6 +38,6 @@ Host checklist (1.1 and 1.2 are done; 1.3 needs redoing under its new wording)
      - mount = <dir> is read-only and mount = <dir>:rw is writable (check with sbx curl … and sbx touch …).
 8. 5.1
      - [x] With no .sbx/ and the shipped defaults, sbx --up prints VERIFIED.
-     - With tools = claude, docker volume ls and docker ps show only sbx-* volumes and the sbx-* container for the project.
-     - After logging in once, Claude stays logged in across sbx --rebuild --up.
+     - [x] With tools = claude, docker volume ls and docker ps show only sbx-* volumes and the sbx-* container for the project.
+     - [x] After logging in once, Claude stays logged in across sbx --rebuild --up.
      - Re-run openspec validate add-configurable-agents --strict; it passes here already.
