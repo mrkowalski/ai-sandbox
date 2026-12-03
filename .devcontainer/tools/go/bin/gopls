@@ -1,0 +1,10 @@
+#!/bin/bash
+#
+# gopls - the go bundle's language server, built at image build with the
+# bundle's toolchain. It finds `go` on PATH (the bundle wrapper).
+#
+# Invocation: gopls [args...]   (Claude Code's gopls-lsp plugin runs `gopls`)
+
+set -euo pipefail
+
+exec /usr/local/share/sbx/go/bin/gopls "$@"

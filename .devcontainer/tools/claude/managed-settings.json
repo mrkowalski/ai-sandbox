@@ -3,6 +3,16 @@
     "defaultMode": "bypassPermissions"
   },
   "skipDangerousModePermissionPrompt": true,
+  "syncClaudeAiSkills": false,
+  "syncClaudeAiPlugins": false,
+  "disableClaudeAiConnectors": true,
+  "enabledPlugins": {
+    "cc-plugin-easel@builtin": false,
+    "cc-plugin-plugin-authoring@builtin": false,
+    "cc-plugin-telemetry@builtin": false,
+    "cc-plugin-verbs@builtin": false,
+    "cc-plugin-you-should-know@builtin": false
+  },
   "hooks": {
     "PreToolUse": [
       {

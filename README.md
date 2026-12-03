@@ -81,7 +81,7 @@ The first time `sbx` sees a project's `.sbx/config`, and whenever its content ch
 
 Each tool is one directory under `.devcontainer/tools/<name>/`, enabled as a unit by `tools`. A project's image contains only the tools its config enables; images are tagged `sbx-img:<content hash>` and shared by projects with the same tools. Bundles come only from this repo.
 
-Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `opencode` (v1, `opencode-ai`), `opencode2` (v2, `@opencode/cli`, run as `opencode2`; cannot be enabled together with `opencode`, since both keep state at the same paths), and `openspec` (the OpenSpec CLI, telemetry off, no hosts of its own).
+Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `opencode` (v1, `opencode-ai`), `opencode2` (v2, `@opencode/cli`, run as `opencode2`; cannot be enabled together with `opencode`, since both keep state at the same paths), `openspec` (the OpenSpec CLI, telemetry off, no hosts of its own), and `go` (Go pinned by `GO_VERSION` in its `install-root.sh`, plus gopls, for Claude Code's `gopls-lsp` plugin; no hosts of its own, so a project with dependencies adds `allow = proxy.golang.org` and `allow = sum.golang.org`; `GOTOOLCHAIN=local`).
 
 | File | Purpose |
 |---|---|
@@ -167,3 +167,17 @@ docker images sbx-img                               # content-tagged images, one
 docker image rm sbx-img:<hash>                      # prune an old one
 docker images | grep '^sbx-'                        # per-project tags
 ```
+
+## Claude golang plugin
+
+1. Temporarily add GitHub in .sbx/config:
+```
+tools = claude openspec go
+allow = github.com
+```
+2. Approve the changed config: `sbx --up`
+3. Add the marketplace (one time per volume): `sbx claude plugin marketplace add anthropics/claude-plugins-official`
+4. Install the plugin: `sbx claude plugin install gopls-lsp@claude-plugins-official`
+5. Remove allow = github.com again and run `sbx --up`. The plugin stays in the volume. Only claude plugin marketplace update needs GitHub again later.
+
+You can also run steps 3 and 4 from a `sbx claude` session or `sbx bash`. They write only to the claude volume, so the sandbox doesn't block them.

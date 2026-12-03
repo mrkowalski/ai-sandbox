@@ -1,0 +1,10 @@
+#!/bin/bash
+#
+# go - the go bundle's go, from the baked GOROOT. A wrapper rather than a
+# copy: go locates GOROOT from the path of the binary it runs as.
+#
+# Invocation: go [args...]
+
+set -euo pipefail
+
+exec /usr/local/share/sbx/go/root/bin/go "$@"

@@ -1,1 +1,2 @@
 tools = claude openspec
+allow = github.com

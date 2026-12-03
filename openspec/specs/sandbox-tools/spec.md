@@ -108,6 +108,20 @@ A tool bundle SHALL be able to install, from outside the workspace, the settings
 - **WHEN** the user runs `sbx claude` in a project that enables `claude`
 - **THEN** Claude Code starts with permission prompts bypassed, as `claude --dangerously-skip-permissions` does today, and shows no bypass-mode confirmation, whether through baked settings or a bundle wrapper
 
+### Requirement: Claude loads only declared extensions
+
+The `claude` bundle's managed settings SHALL stop Claude Code from loading skills and plugins synced from the claude.ai account and from fetching claude.ai connectors, since connectors are proxied through `api.anthropic.com` and so reach services outside the whitelist. Optional built-in plugins (`easel`, `plugin-authoring`, `telemetry`, `verbs`, `you-should-know`) SHALL be disabled. Plugins the user enables in their settings, and servers from a project's `.mcp.json`, SHALL still load.
+
+#### Scenario: Account extensions
+
+- **WHEN** the signed-in claude.ai account has synced skills, synced plugins or connectors
+- **THEN** none of them load in `sbx claude`, and `claude mcp list` shows no `claude.ai` server
+
+#### Scenario: Declared extensions
+
+- **WHEN** the user enables `gopls-lsp@claude-plugins-official` and the project has a `.mcp.json`
+- **THEN** the plugin loads, and the `.mcp.json` servers are offered for approval as without the sandbox
+
 ### Requirement: Tool binaries are not writable from inside
 
 Tool binaries and their baked settings SHALL be installed into the image's read-only rootfs, not into a volume or the workspace.
@@ -181,3 +195,22 @@ The base image SHALL NOT contain OpenSpec. It SHALL be available only as the `op
 
 - **WHEN** a project sets `tools = claude openspec`
 - **THEN** `openspec` runs from a read-only directory with `OPENSPEC_TELEMETRY=0`, and the effective whitelist is the same as with `tools = claude`
+
+### Requirement: Go is an optional tool
+
+The base image SHALL NOT contain Go. The toolchain and gopls SHALL be available only as the `go` tool bundle, which a config enables through `tools`. The bundle SHALL add no reachable host; module downloads need the project to allow `proxy.golang.org` and `sum.golang.org`. Toolchain downloads SHALL be off (`GOTOOLCHAIN=local`). `go run` and `go test` SHALL work despite the noexec `/tmp`, and Go's writable state SHALL live in the bundle's volumes.
+
+#### Scenario: Not enabled
+
+- **WHEN** a project's resolved `tools` does not list `go`
+- **THEN** `go`, `gofmt` and `gopls` are not on `PATH` in its container
+
+#### Scenario: Enabled
+
+- **WHEN** a project sets `tools = claude go`
+- **THEN** `go`, `gofmt` and `gopls` run from a read-only directory, `go run` builds and executes a dependency-free program offline, and the effective whitelist is the same as with `tools = claude`
+
+#### Scenario: Newer Go requested
+
+- **WHEN** a module's `go.mod` requires a newer Go than the baked toolchain
+- **THEN** `go` fails naming the required version, and downloads and runs nothing

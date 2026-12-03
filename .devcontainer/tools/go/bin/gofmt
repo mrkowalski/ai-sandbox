@@ -1,0 +1,10 @@
+#!/bin/bash
+#
+# gofmt - the go bundle's gofmt, from the baked GOROOT. A wrapper rather than a
+# copy: go locates GOROOT from the path of the binary it runs as.
+#
+# Invocation: gofmt [args...]
+
+set -euo pipefail
+
+exec /usr/local/share/sbx/go/root/bin/gofmt "$@"

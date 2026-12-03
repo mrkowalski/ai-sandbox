@@ -2,9 +2,10 @@
 #
 # verify.sh (claude) - bundle check run by the base verify.sh (check 15), as
 # node, in a child process. Asserts that Claude Code's managed settings run
-# the host-only guard hook, bypass permissions without a prompt, and that the
-# sandbox policy is the managed CLAUDE.md; then drives the hook with a
-# blocked and an allowed command.
+# the host-only guard hook, bypass permissions without a prompt, disable
+# claude.ai skill and plugin sync and claude.ai connectors, and that the
+# sandbox policy is the managed CLAUDE.md;
+# then drives the hook with a blocked and an allowed command.
 #
 # No `set -e`: every check runs and reports, whatever an earlier one found.
 
@@ -25,6 +26,20 @@ if [ "$(jq -r '.permissions.defaultMode // ""' "$CC_SETTINGS" 2>/dev/null)" = by
   ok "claude: managed settings bypass permissions with no confirmation prompt"
 else
   bad "claude: managed settings do not set defaultMode bypassPermissions and skipDangerousModePermissionPrompt"
+fi
+
+if jq -e '.syncClaudeAiSkills == false and .syncClaudeAiPlugins == false' "$CC_SETTINGS" >/dev/null 2>&1; then
+  ok "claude: managed settings disable claude.ai skill and plugin sync"
+else
+  bad "claude: managed settings do not set syncClaudeAiSkills and syncClaudeAiPlugins false"
+fi
+
+# Connectors are proxied through api.anthropic.com, so the firewall cannot
+# stop them reaching services outside the whitelist.
+if jq -e '.disableClaudeAiConnectors == true' "$CC_SETTINGS" >/dev/null 2>&1; then
+  ok "claude: managed settings disable claude.ai connectors"
+else
+  bad "claude: managed settings do not set disableClaudeAiConnectors true"
 fi
 
 if cmp -s /etc/claude-code/CLAUDE.md "$HOST_ONLY_POLICY"; then
