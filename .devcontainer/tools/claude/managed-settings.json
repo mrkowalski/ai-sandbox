@@ -6,6 +6,7 @@
   "syncClaudeAiSkills": false,
   "syncClaudeAiPlugins": false,
   "disableClaudeAiConnectors": true,
+  "preferredNotifChannel": "notifications_disabled",
   "enabledPlugins": {
     "cc-plugin-easel@builtin": false,
     "cc-plugin-plugin-authoring@builtin": false,
