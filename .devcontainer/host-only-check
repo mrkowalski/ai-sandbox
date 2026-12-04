@@ -15,9 +15,9 @@
 # its own payload and hands the command string here, so the list and the
 # matching cannot drift apart between agents.
 #
-# This is NOT a containment mechanism. The firewall and the read-only rootfs
-# contain the agent; a listed command stays blocked at the network layer or by
-# the read-only .git mount whether or not this runs. Its job is to turn a
+# Containment comes from the firewall and the read-only rootfs alone; a listed
+# command stays blocked at the network layer or by the read-only .git mount
+# whether or not this runs. Its job is to turn a
 # confusing failure into a clear handoff, so it is deliberately easy to bypass
 # (HOST_ONLY_GUARD_BYPASS=1) and makes no attempt to defeat an agent that is
 # trying to evade it.
@@ -29,8 +29,8 @@
 # Environment:
 #   HOST_ONLY_COMMANDS       override the list path (verify.sh uses this to
 #                            probe parse failures without touching the real one)
-#   HOST_ONLY_GUARD_BYPASS   read out of the *command*, not the environment, so
-#                            it applies to one invocation only
+#   HOST_ONLY_GUARD_BYPASS   read out of the command string, so it applies to
+#                            one invocation only
 
 set -euo pipefail
 export LC_ALL=C
@@ -78,8 +78,8 @@ BEGIN { skip = 0 }
 # ------------------------------------------------------------------ list ----
 #
 # Parsing is strict on purpose. An unreadable or malformed policy must not
-# degrade into "nothing is host-only", so every problem here aborts rather than
-# warns, matching init-firewall.sh aborting on a domain it cannot resolve.
+# degrade into "nothing is host-only", so every problem here aborts, matching
+# init-firewall.sh aborting on a domain it cannot resolve.
 
 # grep exits 1 for "no match" and 2 for a bad regex; only 2 means the pattern
 # itself is broken. `|| rc=$?` keeps set -e out of it.
@@ -180,8 +180,8 @@ fi
 COMMAND="$1"
 [ -n "${COMMAND//[[:space:]]/}" ] || exit 0
 
-# Deliberate single-invocation bypass. Read out of the command string, not the
-# environment, so it cannot leak into later commands in the session.
+# Deliberate single-invocation bypass. Read out of the command string, so it
+# cannot leak into later commands in the session.
 if printf '%s' "$COMMAND" | grep -Eq "(^|[[:space:]])$BYPASS_VAR="; then
   printf 'host-only-check: %s set - guard bypassed for this command.\n' "$BYPASS_VAR" >&2
   exit 0

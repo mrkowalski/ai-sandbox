@@ -7,7 +7,7 @@
 # read-only config dir, and that v2 is not on PATH under v1's name.
 #
 # v2 skips a v1-shaped plugin (no default `{ id, setup }` export) with only a
-# log warning, so the guard's shape is checked, not just its presence.
+# log warning, so the guard's shape is checked as well as its presence.
 #
 # No `set -e`: every check runs and reports, whatever an earlier one found.
 

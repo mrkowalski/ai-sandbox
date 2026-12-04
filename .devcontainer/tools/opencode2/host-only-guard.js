@@ -3,7 +3,7 @@
 // Loaded from the read-only OPENCODE_CONFIG_DIR, so nothing in the workspace
 // can switch it off. It hands every shell command to /usr/local/bin/host-only-check
 // and blocks it by throwing that command's message. Like the Claude hook, this
-// is ergonomics, not containment.
+// only serves ergonomics.
 //
 // v2 dropped v1's `tool.execute.before` plugin hook; a plugin is now
 // `{ id, setup(context) }` and registers hooks through the context. Two hooks:

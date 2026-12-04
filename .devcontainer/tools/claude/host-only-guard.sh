@@ -5,20 +5,19 @@
 # Guarantees:
 #   - a Bash tool call whose command host-only-check declares host-only never
 #     executes; the agent gets host-only-check's explanation instead;
-#   - a payload that cannot be parsed is refused rather than allowed, unless
+#   - a payload that cannot be parsed is refused, unless
 #     the raw payload carries the bypass token;
 #   - every other call passes through untouched and silently.
 #
 # The list and the matching live in /usr/local/bin/host-only-check, shared with
 # every other agent's adapter. This file only unwraps Claude Code's payload.
-# Like the matcher, it is ergonomics, not containment.
+# Like the matcher, it only serves ergonomics.
 #
 # Invocation: registered as a PreToolUse hook for the Bash tool in
 # /etc/claude-code/managed-settings.json. Claude Code writes the tool-input
 # JSON to stdin. Exit 0 allows the call; exit 2 blocks it and feeds stderr back
-# to the model. Exit 2 rather than a JSON permissionDecision because it is the
-# least version-dependent blocking contract and does not go through the
-# permission system, which bypass mode switches off.
+# to the model. Exit 2 is the least version-dependent blocking contract and
+# does not go through the permission system, which bypass mode switches off.
 #
 # Also runnable standalone, which is how verify.sh probes it:
 #   echo '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' | host-only-guard.sh
@@ -36,8 +35,7 @@ PAYLOAD="$(cat)"
 
 TOOL=""
 COMMAND=""
-# Two separate extractions rather than one @tsv: @tsv escapes newlines, which
-# would hide the structure of a multi-line command (heredocs above all) from
+# Two separate extractions, because @tsv escapes newlines, which would hide the structure of a multi-line command (heredocs above all) from
 # the matcher.
 if TOOL="$(printf '%s' "$PAYLOAD" | jq -r '.tool_name // ""' 2>/dev/null)"; then
   COMMAND="$(printf '%s' "$PAYLOAD" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"

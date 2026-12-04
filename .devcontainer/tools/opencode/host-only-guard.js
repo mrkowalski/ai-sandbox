@@ -3,7 +3,7 @@
 // Loaded from the read-only OPENCODE_CONFIG_DIR, so nothing in the workspace
 // can switch it off. It hands every bash command to /usr/local/bin/host-only-check
 // and blocks the call by throwing that command's message, which opencode feeds
-// back to the model. Like the Claude hook, this is ergonomics, not containment.
+// back to the model. Like the Claude hook, this only serves ergonomics.
 //
 // No imports from @opencode-ai/plugin: opencode installs that package in the
 // background, and the baked config dir is read-only, so the plugin must not

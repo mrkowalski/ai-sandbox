@@ -114,7 +114,7 @@ case "$mode" in
         ( cd "$TOOLS_DIR/$t" && bash ./install-root.sh )
       fi
     done
-    # In this layer, not the config phase: a later chmod would copy every file
+    # In this layer because a chmod in the config phase would copy every file
     # it touches (a whole Go toolchain, say) into a new layer.
     chmod -R a+rX,go-w "$SBX"
     ;;

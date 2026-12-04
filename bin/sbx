@@ -139,8 +139,8 @@ for m in "${SBX_MOUNTS[@]}"; do
     else mounts+=("source=$p,target=$p,type=bind,readonly"); fi
 done
 
-# json_array <string>... - a JSON array of the arguments. Not `jq --args`:
-# jq would read an argument such as --name=... as one of its own options.
+# json_array <string>... - a JSON array of the arguments. `jq --args` is
+# avoided: jq would read an argument such as --name=... as one of its own options.
 # Values carry no newlines; the config parser rejects control characters.
 json_array() {
     if [ "$#" -eq 0 ]; then printf '[]'; return; fi

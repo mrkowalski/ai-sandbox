@@ -35,7 +35,7 @@ else
 fi
 
 # /tmp is a tmpfs, recreated empty on every start, so this marker means the
-# entrypoint ran *this* start rather than some earlier one. verify.sh checks it.
+# entrypoint ran during *this* start. verify.sh checks it.
 : > "$MARKER"
 
 # Docker composes ENTRYPOINT with the container's command, so "$@" is whatever

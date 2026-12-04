@@ -7,8 +7,7 @@
 #   - prints each URL it is given on stderr, so the user can open it on the
 #     host (an OAuth redirect to localhost cannot reach the container, so a
 #     login completes through the tool's paste-the-code path);
-#   - exits 0, so a tool treats the "open" as handled instead of reporting a
-#     failure.
+#   - exits 0, so a tool treats the "open" as handled.
 #
 # Invocation: set as $BROWSER in the image (Dockerfile ENV); tools call it as
 #   sbx-browser <url> [<url>...]

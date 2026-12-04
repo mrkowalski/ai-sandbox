@@ -28,11 +28,11 @@ SBX_TOOLS_DIR="$SBX_DEVCONTAINER/tools"
 # defaulting to $PWD.
 #
 # Strips the leading '/', lowercases, and maps every byte outside
-# [a-z0-9_.-] to '-'. Lowercasing is not cosmetic: Docker image repository
+# [a-z0-9_.-] to '-'. Lowercasing is required: Docker image repository
 # names must be lowercase, and one slug has to serve both the volumes and the
 # image tag for them to sort together. LC_ALL=C makes the mapping bytewise, so
 # a path with non-ASCII characters yields the same slug here and inside the
-# container rather than depending on each side's locale.
+# container, whatever each side's locale.
 #
 # Trailing slashes are stripped first. $PWD never carries one, but a caller
 # passing "$HOME/project/" would otherwise get a slug one '-' different from
@@ -64,7 +64,7 @@ sbx_slug() {
 # `devcontainer up` has no --image-name, so the tag is applied after the fact:
 # find the container the CLI just created for this workspace by the label it
 # stamps on it, read its image, and move the tag onto it. Re-tagging on each
-# launch moves the tag rather than adding one, so a project keeps exactly one.
+# launch moves the tag, so a project keeps exactly one.
 sbx_tag_image() {
     local path slug cid img tag
     if [ "$#" -gt 0 ]; then path="$1"; else path="$PWD"; fi
@@ -213,8 +213,8 @@ _sbx_check_entry() {
     return 1
 }
 
-# sbx_in <needle> <item>... - <needle> is one of the items. A loop, not
-# `printf | grep -q`: under pipefail an early-exiting grep can SIGPIPE printf
+# sbx_in <needle> <item>... - <needle> is one of the items. A loop, because
+# under pipefail `printf | grep -q` can SIGPIPE printf when grep exits early
 # and turn a match into a failure.
 sbx_in() {
     local needle="$1" x; shift

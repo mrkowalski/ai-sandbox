@@ -1,7 +1,7 @@
 #!/bin/bash
 #
-# gofmt - the go bundle's gofmt, from the baked GOROOT. A wrapper rather than a
-# copy: go locates GOROOT from the path of the binary it runs as.
+# gofmt - the go bundle's gofmt, from the baked GOROOT. A wrapper, because go
+# locates GOROOT from the path of the binary it runs as.
 #
 # Invocation: gofmt [args...]
 

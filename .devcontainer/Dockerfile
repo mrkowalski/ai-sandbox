@@ -83,8 +83,8 @@ USER root
 
 # uv and a uv-managed Python, baked into the read-only rootfs. Interpreter
 # downloads come from GitHub, which the firewall blocks, so runtime downloads
-# are switched off (ENV below): a missing version then fails with a plain
-# "no interpreter" error instead of a network timeout. The cache is a volume
+# are switched off (ENV below): a missing version then fails at once with a
+# plain "no interpreter" error. The cache is a volume
 # (devcontainer.json); the directory is pre-created so the first mount
 # inherits node's ownership. UV_LINK_MODE=copy because a project .venv sits on
 # the workspace bind mount, a different filesystem from the cache, where
@@ -184,7 +184,7 @@ RUN bash /usr/local/share/sbx/install-tools.sh config $TOOLS
 # `docker start` and a post-reboot restart included - which is what postStartCommand
 # cannot do, since iptables state does not survive a stop/start. It installs the
 # firewall, verifies the ruleset offline, and only then execs the container command;
-# a failure never reaches the exec, so the container stops instead of running open.
+# a failure never reaches the exec, so the container stops.
 # Exec form on purpose: no shell in between to mangle the composed arguments.
 # It needs no sudoers entry of its own - it reuses the two granted just above.
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
@@ -195,7 +195,7 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 # REPL that exits immediately without a TTY and stops the container. This has to
 # exist for the container to stay up at all.
 #
-# The `sleep 1 &` + `wait` idiom is the point of the loop, not decoration. PID 1
+# The `sleep 1 &` + `wait` idiom is what the loop is for. PID 1
 # ignores signals it has no handler for, so a plain `sleep infinity` would sit
 # out `docker stop`'s SIGTERM and be SIGKILLed ten seconds later on every stop.
 # `wait` is interruptible, so the trap runs immediately and the container exits

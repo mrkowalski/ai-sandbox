@@ -58,7 +58,7 @@ verify_merge() {
   grep -q '^__VERIFY_COUNTS__ ' <<<"$out" || return 1
   printf '%s\n' "$out" | grep -v '^__VERIFY_'
   read -r _ p f w < <(grep '^__VERIFY_COUNTS__ ' <<<"$out" | tail -n 1)
-  # A child can only add results, never subtract from ours.
+  # A child can only add results to ours.
   [[ "$p $f $w" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || return 1
   PASS=$((PASS + p)); FAIL=$((FAIL + f)); WARN=$((WARN + w))
   while IFS= read -r line; do

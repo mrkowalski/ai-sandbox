@@ -17,7 +17,7 @@
 #                                           host's /24; missing, any other
 #                                           value, or no file means 0
 #
-# The flag is read with grep, never sourced: the file is data, not code.
+# The flag is read with grep; the file is never sourced.
 #
 # GUARANTEE: this script never leaves the container with more network access
 # than it found. Two things make that true, and neither depends on the caller:
@@ -29,8 +29,8 @@
 #     rule dropped, loopback only - on any abort before the ruleset is
 #     complete.
 #
-# So an abort lands in a sealed state, not an open one. That inversion is
-# deliberate and is the whole point of the ordering below: the container is
+# So an abort lands in a sealed state. That is deliberate and is the whole
+# point of the ordering below: the container is
 # usable the moment it starts, and the previous order (flush first, DROP some
 # sixty lines later) meant every abort path in between failed loudly in the log
 # and silently open on the wire.
@@ -52,7 +52,7 @@ IFS=$'\n\t'
 # `ipset create`, any `set -e` abort at all - runs seal() and leaves the
 # container with no egress.
 #
-# The trap is EXIT, not ERR, on purpose: ERR is not inherited into every
+# The trap is EXIT because ERR is not inherited into every
 # construct (subshells, command substitution, functions without `set -E`), so
 # it would miss some of the exits that matter here. EXIT catches all of them.
 

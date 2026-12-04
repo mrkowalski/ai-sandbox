@@ -2,8 +2,7 @@
 #
 # verify.sh - post-start verification for the sandbox.
 #
-# Expectations come from the image and the mounted policy, not from this
-# file: the installed tools from /usr/local/share/sbx/tools.list and each
+# Expectations come from the image and the mounted policy: the installed tools from /usr/local/share/sbx/tools.list and each
 # bundle's tool.conf, the whitelist and host-network flag from the read-only
 # /usr/local/etc/sbx the launcher binds in.
 #
@@ -30,24 +29,23 @@
 #   7. The base volumes and every installed tool's state volumes are named for
 #      this workspace: `sbx-<kind>-<slug>-<devcontainerId>` and
 #      `sbx-<tool>-<kind>-<slug>-<devcontainerId>`, with the slug re-derived
-#      inside the container from SBX_WORKSPACE. This one is a FAIL rather than
-#      a WARN even though ${devcontainerId} keeps the volumes isolated whatever
+#      inside the container from SBX_WORKSPACE. This one is a FAIL even
+#      though ${devcontainerId} keeps the volumes isolated whatever
 #      the name says. What fails here is the launcher: a container whose
 #      volumes do not carry its own workspace name was started by something
 #      that does not know the naming rule, and the volumes it would use are a
-#      second, stray set `sbx` will never mount again. Loud over quiet, like
-#      the rest of this file.
+#      second, stray set `sbx` will never mount again. Like the rest of this
+#      file, it fails loudly.
 #   8. The rootfs outside those mounts is still read-only
 #
-# and that the sandbox tells the agent which commands cannot work in here,
-# rather than leaving it to find out by running them:
+# and that the sandbox tells the agent up front which commands cannot work
+# in here:
 #
 #   9. The host-only command list is installed, and the shared matcher
 #      blocks a declared command and passes an ordinary one (each agent's
 #      adapter is wired to it: check 15)
 #
-# and that the mounted project's git history is the host's to write, not the
-# agent's:
+# and that only the host can write the mounted project's git history:
 #
 #  10. The workspace's git directory is read-only while the repository stays
 #      readable
@@ -331,8 +329,8 @@ check_iptables() {
     warn "FORWARD policy is $(awk '/^-P FORWARD/ { print $3 }' <<<"$policies"), expected DROP"
   fi
 
-  # A DROP policy on its own is not a whitelist: there must also be an allow
-  # rule driven by the ipset, or nothing would work at all.
+  # A whitelist needs an allow rule driven by the ipset next to the DROP
+  # policy, or nothing would work at all.
   output_rules=$($IPT -S OUTPUT 2>/dev/null)
 
   if grep -q -- '--match-set allowed-domains dst -j ACCEPT' <<<"$output_rules"; then
@@ -501,14 +499,13 @@ fi
 [ -n "$HTTPS_PUSH_URL" ] || HTTPS_PUSH_URL="https://github.com/anthropics/claude-code.git"
 
 # There must be nothing to push *with*, before the network is even considered.
-# This is a FAIL rather than a WARN: "no key in here" is a guarantee the sandbox
-# makes, not an observation about it, so a key appearing has to stop the launch.
+# This is a FAIL: "no key in here" is a guarantee the sandbox makes, so a key
+# appearing has to stop the launch.
 #
-# `find` rather than globbing `id_*`: a key does not have to be called id_rsa,
+# `find` over the whole directory: a key does not have to be called id_rsa,
 # and a deploy key or a .pem would sail past a name-based glob. Everything that
 # is not a public key, a known_hosts, or the ssh config is treated as key
-# material. The agent socket is checked independently, not as an elif - a
-# forwarded agent reaches the host's keys whether or not files are present here.
+# material. The agent socket is checked independently: a forwarded agent reaches the host's keys whether or not files are present here.
 SSH_KEY_FILES=$(find "$HOME/.ssh" -maxdepth 1 -type f \
                   ! -name '*.pub' ! -name 'known_hosts*' ! -name 'config' \
                   2>/dev/null | head -n 5)
@@ -595,17 +592,16 @@ fi
 # postStartCommand runs only when the devcontainer CLI launches the container;
 # `docker start`, a Desktop restart button, or a restart after a host reboot
 # brings the container back with a fresh, empty network namespace and never runs
-# it. The image ENTRYPOINT is what covers those, and this check is how a
-# container that came up without it gets caught instead of quietly running open.
+# it. The image ENTRYPOINT is what covers those, and this check catches a
+# container that came up without it.
 #
 # /tmp is a tmpfs, recreated empty on every start, so the marker being present
-# means the entrypoint ran *this* start - not that it ran once, long ago.
+# means the entrypoint ran during *this* start.
 #
-# Stated plainly for whoever reads this next: the marker is a configuration
-# check, not an attestation. The agent runs as `node`, /tmp is writable, and it
-# could create the file itself. That is acceptable and is not what this is for -
-# verify.sh exists to catch a sandbox that was built or started wrong, and the
-# containment boundary is netfilter and the read-only rootfs, not this file.
+# The marker is a configuration check. The agent runs as `node`, /tmp is
+# writable, and it could create the file itself. That is acceptable: verify.sh
+# exists to catch a sandbox that was built or started wrong, and the
+# containment boundary is netfilter and the read-only rootfs.
 section "Firewall installation must run at every container start"
 
 FIREWALL_MARKER=/tmp/.sandbox-firewall-installed
@@ -624,7 +620,7 @@ fi
 PID1_CMD=$(tr "\0\n" "  " < /proc/1/cmdline 2>/dev/null | head -c 160)
 info "PID 1: ${PID1_CMD:-<unreadable>}"
 
-# This line is context, NOT attribution. It cannot tell you whether the
+# This line is context only. It cannot tell you whether the
 # entrypoint ran: entrypoint.sh ends in `exec "$@"`, which replaces its own
 # process, so PID 1 is the container's command either way - the two cases are
 # byte-identical here. The marker above is the only check that detects a bypass.
@@ -637,7 +633,7 @@ info "PID 1: ${PID1_CMD:-<unreadable>}"
 # `--entrypoint /bin/sh` and the image ENTRYPOINT was discarded; because
 # `--entrypoint` is baked into the container config at create time, every later
 # `docker start` of it bypasses the entrypoint too. That is defect D, and it is
-# a FAIL rather than a warning because it silently disarms the enforcement point
+# a FAIL because it silently disarms the enforcement point
 # while leaving a container that looks perfectly healthy from the outside.
 #
 # KEEP IN SYNC with the CMD in the Dockerfile - this string is the one thing
@@ -657,9 +653,9 @@ elif [[ "$PID1_CMD" == *'exec "$@"'* ]]; then
   info "is stored in the container config and survives every docker start"
 else
   # A hand-run `docker run -it <image> bash` lands here, and so does any other
-  # deliberate command. Not a failure - the entrypoint still ran, which the
-  # marker above proves - but worth reporting, because it means this container
-  # is not shaped like the one a devcontainer launch produces.
+  # deliberate command. The entrypoint still ran, which the marker above
+  # proves, so this is a warning: this container is not shaped like the one a
+  # devcontainer launch produces.
   warn "PID 1 is neither the image keep-alive nor a known launch-tool shim"
   info "expected if this container was started by hand with an explicit command"
 fi
@@ -671,15 +667,15 @@ fi
 # The rootfs is read-only, so npm's cache has to come from a writable mount or
 # every registry fetch dies with EROFS before it can be written to disk.
 #
-# Writability alone is not sufficient, which is why there are two probes here.
+# There are two probes here: writability and exec.
 # `npx` stages a package under <cache>/_npx/<hash>/node_modules and then execs
 # its bin, so a cache placed on a `noexec` filesystem - the /tmp tmpfs, for
 # instance - clears the EROFS and then fails one step later with exit 126. A
 # check that only tested writability would score that broken state as healthy.
 #
-# The location is read from `npm config get cache` rather than hardcoded, so a
-# base image that changes npm's default path is reported here instead of
-# silently reintroducing EROFS at the first `npm install`.
+# The location is read from `npm config get cache`, so a base image that
+# changes npm's default path is reported here before the first `npm install`
+# hits EROFS.
 
 #
 # uv's cache has the same two failure modes for the same reason: `uv run` and
@@ -770,9 +766,8 @@ done
 # installed in this image, so a tool the project used before and has since
 # disabled is not expected.
 #
-# That is a FAIL rather than a WARN for the same reason the rest of this file
-# fails loudly: the launch being stopped is not unsafe, it is misnamed, and the
-# volumes it would have used are a second, stray set that the wrappers will
+# That is a FAIL for the same reason the rest of this file fails loudly: the
+# launch is misnamed, and the volumes it would have used are a second, stray set that the wrappers will
 # never mount again. An earlier revision of this check had to be a FAIL for a
 # stronger reason - the names carried no ${devcontainerId} then, so an empty
 # slug really did pool every project's agent credentials into one volume.
@@ -784,8 +779,7 @@ done
 #   /var/lib/docker/volumes/sbx-claude-config-<slug>-<id>/_data
 #
 # The expected slug is re-derived here from ${localWorkspaceFolder}, passed in
-# as SBX_WORKSPACE, rather than from SBX_SLUG itself - comparing SBX_SLUG to a
-# name built out of SBX_SLUG would only prove it equals itself. The id cannot
+# as SBX_WORKSPACE: comparing SBX_SLUG to a name built out of SBX_SLUG would only prove it equals itself. The id cannot
 # be recomputed in here at all, so it is only required to be present: a name
 # that stops at the slug was not written by this devcontainer.json. The
 # derivation below is a second copy of sbx_slug() in the repo's sbx-env.sh and
@@ -811,8 +805,8 @@ workspace_slug() {
 # Field 4 of a mountinfo line is the path within the source filesystem and
 # field 5 is the mount point. A named volume's field 4 ends in
 # /volumes/<name>/_data; anything else (a bind mount, a tmpfs) is not a named
-# volume and is reported as undeterminable rather than guessed at. The last
-# matching line wins, so an overmount is read rather than what it covered.
+# volume and is reported as undeterminable. The last matching line wins, so
+# for an overmount the top mount is read.
 volume_backing() {
   local target="$1" src
   src=$(awk -v t="$target" '$5 == t { s = $4 } END { if (s != "") print s }' /proc/self/mountinfo 2>/dev/null)
@@ -957,8 +951,8 @@ check_ro_dir "$HOME" "\$HOME (the named volumes mount inside it)"
 # Check 9: host-only commands are declared and enforced
 # ---------------------------------------------------------------------------
 #
-# Unlike the checks above, this one is about what the agent is *told* rather
-# than what it is prevented from doing, and it is not a containment guarantee.
+# This check covers what the agent is *told*; the checks above cover what it
+# is prevented from doing, and this one makes no containment guarantee.
 # Nothing in the list depends on the guard to be enforced: the wrangler, gh and
 # `git push` entries are held by the firewall and by credentials the sandbox
 # does not have, and the rest of the git entries by the read-only .git mount
@@ -966,8 +960,7 @@ check_ro_dir "$HOME" "\$HOME (the named volumes mount inside it)"
 # handoff or an opaque failure.
 #
 # It is checked here for the same reason everything else is: a capability the
-# container claims should be asserted at every start rather than documented and
-# hoped for.
+# container claims should be asserted at every start.
 #
 # Every failure below is `bad`, so a broken guard blocks the launch. That is
 # deliberate: a guard that silently stops matching would put the agent back to
@@ -979,11 +972,9 @@ section "Host-only command guard"
 # HOST_ONLY_LIST, HOST_ONLY_CHECK and HOST_ONLY_POLICY come from the lib.
 
 # The commands the shipped list is expected to declare host-only - one per
-# family, so dropping a whole family from the list fails the launch instead of
-# passing unnoticed. Together with HOST_ONLY_ALLOWED below, this is the only
+# family, so dropping a whole family from the list fails the launch. Together with HOST_ONLY_ALLOWED below, this is the only
 # thing verify.sh knows about the list's *contents*; if a family is ever
-# dropped on purpose, drop its sample here too rather than leave a standing
-# FAIL.
+# dropped on purpose, drop its sample here too, or every launch fails.
 HOST_ONLY_SAMPLES=(
   'npx wrangler login'   # firewall + absent credentials
   'git commit -m x'      # read-only .git mount
@@ -1040,7 +1031,7 @@ if [ "$HOST_ONLY_OK" -eq 1 ]; then
     while IFS= read -r l; do info "${l#host-only-check: }"; done <<<"$PARSE_OUT"
   fi
 
-  # Exercise the matcher rather than trusting its configuration: every family
+  # Exercise the matcher itself: every family
   # the list is relied on to declare must be blocked, and the commands it is
   # relied on NOT to declare must pass.
   for cmd in "${HOST_ONLY_SAMPLES[@]}"; do
@@ -1114,16 +1105,15 @@ fi
 # the user what it changed, and every read it needs (status, log, branch) must
 # still work.
 #
-# The probe targets the *resolved* git directory from `rev-parse
-# --absolute-git-dir`, not the literal .git path. In a worktree or a submodule
+# The probe targets the git directory resolved by `rev-parse
+# --absolute-git-dir`. In a worktree or a submodule
 # .git is a file pointing elsewhere; mounting that file read-only leaves the
-# real git directory writable, and resolving it is what makes that show up as a
-# FAIL instead of a false pass.
+# real git directory writable, and resolving it makes that show up as a FAIL.
 #
-# A workspace that is not a repository reports N/A rather than passing: a
-# silent pass is indistinguishable from a protection that quietly stopped
+# A workspace that is not a repository reports N/A: a silent pass would be
+# indistinguishable from a protection that quietly stopped
 # working. Credentials - SSH keys, a forwarded agent, the git credential helper
-# - all belong to check 2 and are asserted there, not repeated here.
+# - all belong to check 2 and are asserted there.
 
 section "Mounted repository must be read-only"
 
@@ -1142,8 +1132,8 @@ else
   if [ -z "$GIT_DIR_ABS" ] || [ ! -d "$GIT_DIR_ABS" ]; then
     bad "could not resolve the git directory for $GIT_TOPLEVEL"
   else
-    # `: >` rather than `touch`: touch on an existing path only updates mtime,
-    # which succeeds on some read-only setups. Creating a new file does not.
+    # `: >` creates a new file, which fails on every read-only setup; touch on
+    # an existing path only updates mtime, which succeeds on some.
     GIT_WRITE_PROBE="$GIT_DIR_ABS/.sandbox-write-probe"
     if : 2>/dev/null > "$GIT_WRITE_PROBE"; then
       rm -f "$GIT_WRITE_PROBE" 2>/dev/null || true
@@ -1182,8 +1172,8 @@ fi
 #
 # The managed policy tells the agent to write intermediate scripts in Python
 # and run them with `uv run`, so that path is checked end to end. --offline
-# keeps PyPI out of it: a PyPI outage is check 3's warning, not a reason to
-# stop the sandbox. The script lives on the noexec /tmp on purpose - that is
+# keeps PyPI out of it: a PyPI outage is check 3's warning and must not stop
+# the sandbox. The script lives on the noexec /tmp on purpose - that is
 # where the agent's scratchpad is, and `uv run <path>` must work from there.
 
 section "uv must run Python scripts"
@@ -1216,8 +1206,8 @@ fi
 # Check 12: installed tools are on PATH, from read-only locations
 # ---------------------------------------------------------------------------
 #
-# Expectations come from tools.list and each bundle's tool.conf, never from
-# this script, so adding a bundle needs no edit here. `type -P` resolves the
+# Expectations come from tools.list and each bundle's tool.conf, so adding a
+# bundle needs no edit here. `type -P` resolves the
 # way `sbx <cmd>` and ACP do: no shell aliases, bundle scripts first.
 
 section "installed tools must be on PATH and read-only"
@@ -1312,9 +1302,9 @@ done
 #
 # The project's .sbx/config decides what this container may reach; if the
 # agent could rewrite it, the next launch would widen the sandbox on the
-# agent's say-so (the host's approval gate is the second line, not the first).
+# agent's say-so (the host's approval gate is only the second line).
 # The policy the firewall loaded must likewise be the launcher's host-side
-# file, not something in the workspace or the image.
+# file, outside the workspace and the image.
 
 section "config and policy must be read-only from inside"
 
@@ -1356,8 +1346,7 @@ fi
 # adding a tool needs no edit here. Each runs as a child process: it can add
 # results but cannot touch this script's counters. Its results count only
 # through the lib's trailer, which verify_finish prints as its last act, so a
-# script that crashes, hangs, or forgets to finish is a FAIL, never a silent
-# pass. An agent with no script is a FAIL too: for an agent, the script is
+# script that crashes, hangs, or forgets to finish is a FAIL. An agent with no script is a FAIL too: for an agent, the script is
 # where its guard wiring is asserted.
 
 for t in "${INSTALLED_TOOLS[@]}"; do
@@ -1391,8 +1380,8 @@ done
 #
 # There is no display or browser. Without $BROWSER, tools fall back to
 # xdg-open and friends, which are absent, and report a failure; with a handler
-# that hangs, a login can stall. The value is not pinned to sbx-browser: a
-# bundle may override it through tool.conf `env`, and any read-only handler
+# that hangs, a login can stall. Any handler passes: a bundle may override
+# sbx-browser through tool.conf `env`, and any read-only handler
 # that returns promptly is acceptable. Python's webbrowser treats $BROWSER as
 # an os.pathsep list and substitutes %s, so only the first entry's first word
 # is resolved here.
