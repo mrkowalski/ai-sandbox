@@ -87,7 +87,8 @@ Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `
 |---|---|
 | `tool.conf` | declarations (below) |
 | `install.sh` | runs as `node` at build; installs into the npm prefix |
-| `install-root.sh` | optional; runs as root at build; baked settings, hooks, plugins under `/etc` |
+| `install-root.sh` | optional; runs as root at build; downloads and system packages |
+| `configure.sh` | optional; runs as root at build, after the install scripts; baked settings, hooks, plugins under `/etc`. Changing it, or any bundle file other than the two install scripts, does not reinstall the tools |
 | `bin/` | optional scripts, first on `PATH`: helpers, or a wrapper with the same name as the tool's binary that `exec`s it with extra arguments. Wrappers are how a bundle aliases a command, since `sbx <cmd>` and ACP run no interactive shell. A script may not shadow a base command or another bundle's script; the build fails |
 | `shell.sh` | optional aliases and functions for interactive shells (`sbx bash`) only |
 | `allowed-domains.txt` | hostnames and public IPv4 ranges the tool requires whatever the project's configuration; not a model provider the user chooses, which the project adds with `allow` |

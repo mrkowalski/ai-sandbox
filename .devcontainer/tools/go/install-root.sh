@@ -1,8 +1,8 @@
 #!/bin/bash
 #
 # install-root.sh (go) - the Go toolchain pinned by GO_VERSION and gopls,
-# into /usr/local/share/sbx/go. Runs as root at image build, from the bundle
-# directory.
+# into /usr/local/share/sbx/go. Runs as root at image build (install phase),
+# from the bundle directory.
 #
 # Guarantees:
 #   - the toolchain is exactly GO_VERSION: the official go.dev archive for

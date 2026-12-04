@@ -1,9 +1,10 @@
 #!/bin/bash
 #
-# install-root.sh (claude) - Claude Code's managed policy, on the read-only
+# configure.sh (claude) - Claude Code's managed policy, on the read-only
 # rootfs and outside the workspace, so the guard hook, bypass mode and the
 # sandbox policy apply to whichever project is mounted and cannot be switched
-# off from inside it. Runs as root at image build, from the bundle directory.
+# off from inside it. Runs as root at image build (config phase, after the
+# sandbox policy is in the image), from the bundle directory.
 
 set -euo pipefail
 

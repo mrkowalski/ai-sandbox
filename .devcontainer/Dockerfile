@@ -1,9 +1,20 @@
 ARG UV_VERSION=0.13.9
+ARG BASE_IMAGE=node:26-trixie-slim
 
 # Named stage so the version can come from an ARG; COPY --from cannot expand one.
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-FROM node:26-trixie-slim
+# The bundles' install-phase scripts only. The final stage copies /out, and
+# BuildKit keys that copy on content, so an edit to any other bundle file
+# reruns this cheap stage but leaves the tool install layers cached.
+FROM ${BASE_IMAGE} AS tool-install-files
+COPY tools/ /src/
+RUN set -e; cd /src; mkdir /out; \
+    for f in */install.sh */install-root.sh; do \
+      if [ -f "$f" ]; then install -D -m 0644 "$f" "/out/$f"; fi; \
+    done
+
+FROM ${BASE_IMAGE}
 
 ARG PYTHON_VERSION=3.14
 
@@ -68,18 +79,6 @@ ENV VISUAL=vim
 # this instead, which prints the URL for the user to open on the host.
 ENV BROWSER=/usr/local/bin/sbx-browser
 
-COPY sbx-browser /usr/local/bin/
-COPY init-firewall.sh /usr/local/bin/
-COPY entrypoint.sh /usr/local/bin/
-COPY verify.sh /usr/local/bin/
-COPY verify-lib.sh /usr/local/lib/sbx/verify-lib.sh
-COPY host-only-check /usr/local/bin/
-COPY host-only-commands.txt /usr/local/etc/
-
-# The agent-neutral sandbox policy, on the read-only rootfs and outside the
-# workspace. Each agent bundle points its agent at it (or copies it where the
-# agent looks), so no project can switch it off.
-COPY sandbox-policy.md /etc/sbx/sandbox-policy.md
 USER root
 
 # uv and a uv-managed Python, baked into the read-only rootfs. Interpreter
@@ -105,6 +104,54 @@ ENV UV_PYTHON_DOWNLOADS=never \
     UV_CACHE_DIR=/home/node/.cache/uv \
     UV_LINK_MODE=copy
 
+# Interactive shells (`sbx bash`) load each installed bundle's shell.sh.
+# Appended after Debian's non-interactive early return, so `sbx <cmd>` and ACP
+# never see these; bundle wrappers in bin/ are what applies there.
+RUN printf '%s\n' \
+      '' \
+      '# sbx tool bundles' \
+      'if [ -r /usr/local/share/sbx/tools.list ]; then' \
+      '  while IFS= read -r _sbx_tool; do' \
+      '    if [ -r "/usr/local/share/sbx/tools/$_sbx_tool/shell.sh" ]; then' \
+      '      . "/usr/local/share/sbx/tools/$_sbx_tool/shell.sh"' \
+      '    fi' \
+      '  done < /usr/local/share/sbx/tools.list' \
+      '  unset _sbx_tool' \
+      'fi' >> /etc/bash.bashrc
+
+# Layers below run in order of how rarely their inputs change, so an edit
+# rebuilds only what follows it: bundle install phase (slow: npm, downloads,
+# packages), then the base sandbox scripts, then bundle config. Every layer
+# above TOOLS is shared by every tool combination. See install-tools.sh for
+# what a bundle may install and what fails the build.
+#
+# Install phase: sees only each bundle's install.sh and install-root.sh, so
+# editing a bundle's settings, hooks or bin/ does not reinstall the tools.
+ARG TOOLS=
+COPY install-tools.sh /usr/local/share/sbx/install-tools.sh
+COPY --from=tool-install-files /out/ /usr/local/share/sbx/tools/
+USER node
+# npm's cache is a BuildKit cache mount, so downloaded tarballs stay out of the
+# layer and survive --no-cache. The image's /home/node/.npm stays the empty
+# mount point for the runtime volume.
+RUN --mount=type=cache,target=/home/node/.npm,uid=1000,gid=1000 \
+    bash /usr/local/share/sbx/install-tools.sh install-user $TOOLS
+USER root
+RUN bash /usr/local/share/sbx/install-tools.sh install-root $TOOLS
+
+COPY sbx-browser /usr/local/bin/
+COPY init-firewall.sh /usr/local/bin/
+COPY entrypoint.sh /usr/local/bin/
+COPY verify.sh /usr/local/bin/
+COPY verify-lib.sh /usr/local/lib/sbx/verify-lib.sh
+COPY host-only-check /usr/local/bin/
+COPY host-only-commands.txt /usr/local/etc/
+
+# The agent-neutral sandbox policy, on the read-only rootfs and outside the
+# workspace. Each agent bundle points its agent at it (or copies it where the
+# agent looks), so no project can switch it off.
+COPY sandbox-policy.md /etc/sbx/sandbox-policy.md
+
 # Login shells reset PATH in /etc/profile, so the ENV PATH above is restated.
 #
 # /usr/local/etc/sbx is an empty mount point: the image carries no whitelist.
@@ -128,33 +175,10 @@ RUN echo 'export PATH="/usr/local/share/sbx/bin:$PATH:/usr/local/share/npm-globa
     chmod 0440 /etc/sudoers.d/node-firewall && \
     chmod 0440 /etc/sudoers.d/verify
 
-# Interactive shells (`sbx bash`) load each installed bundle's shell.sh.
-# Appended after Debian's non-interactive early return, so `sbx <cmd>` and ACP
-# never see these; bundle wrappers in bin/ are what applies there.
-RUN printf '%s\n' \
-      '' \
-      '# sbx tool bundles' \
-      'if [ -r /usr/local/share/sbx/tools.list ]; then' \
-      '  while IFS= read -r _sbx_tool; do' \
-      '    if [ -r "/usr/local/share/sbx/tools/$_sbx_tool/shell.sh" ]; then' \
-      '      . "/usr/local/share/sbx/tools/$_sbx_tool/shell.sh"' \
-      '    fi' \
-      '  done < /usr/local/share/sbx/tools.list' \
-      '  unset _sbx_tool' \
-      'fi' >> /etc/bash.bashrc
-
-# Tool bundles (tools/<name>/), selected by the launcher through TOOLS. The
-# base command snapshot is taken before TOOLS is in scope, so every layer above
-# it is shared by every tool combination. See install-tools.sh for what a
-# bundle may install and what fails the build.
-COPY install-tools.sh /usr/local/share/sbx/install-tools.sh
-RUN bash /usr/local/share/sbx/install-tools.sh snapshot
-ARG TOOLS=
+# Config phase: the whole bundles, after the base scripts, because the base
+# command snapshot must see them and configure.sh may read the sandbox policy.
 COPY tools/ /usr/local/share/sbx/tools/
-USER node
-RUN bash /usr/local/share/sbx/install-tools.sh user $TOOLS
-USER root
-RUN bash /usr/local/share/sbx/install-tools.sh root $TOOLS
+RUN bash /usr/local/share/sbx/install-tools.sh config $TOOLS
 
 # The enforcement point. An image ENTRYPOINT runs on every container start -
 # `docker start` and a post-reboot restart included - which is what postStartCommand
