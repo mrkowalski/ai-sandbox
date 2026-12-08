@@ -128,6 +128,10 @@ RUN printf '%s\n' \
 # Install phase: sees only each bundle's install.sh and install-root.sh, so
 # editing a bundle's settings, hooks or bin/ does not reinstall the tools.
 ARG TOOLS=
+# "<tool>=<version> ..." for the enabled bundles that declare `versioned = on`;
+# install-tools.sh hands each its own as SBX_TOOL_VERSION. A changed pin
+# reinstalls from here down.
+ARG TOOL_VERSIONS=
 COPY install-tools.sh /usr/local/share/sbx/install-tools.sh
 COPY --from=tool-install-files /out/ /usr/local/share/sbx/tools/
 USER node

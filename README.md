@@ -13,7 +13,7 @@ A Docker dev container that restricts a coding agent (Claude Code, opencode, ...
 
 ### Base vs config
 
-Anything that only restricts the sandbox, or is harmless on its own, is baked into the base image and cannot be configured: the firewall, the read-only rootfs and `.git`, the host-only guard, git, gh, node/npm, uv/python. Anything that widens what the sandbox can reach is config: which tools are installed, which hosts it can reach, whether it can reach the Docker host, and which extra host folders it sees.
+Anything that only restricts the sandbox, or is harmless on its own, is baked into the base image and cannot be configured: the firewall, the read-only rootfs and `.git`, the host-only guard, git, gh, node/npm, uv/python. Anything that widens what the sandbox can reach is config: which tools are installed, which hosts it can reach, whether it can reach the Docker host, and which extra host folders it sees. The one exception is `version`, which picks the release of an enabled tool and grants nothing.
 
 ## Setup
 
@@ -58,8 +58,11 @@ Two files, both `key = value` with `#` comments. They are parsed, never sourced:
 | `deny = <entry>` | remove an entry from the whitelist (repeatable); denying a host an enabled tool requires is an error |
 | `host-network = on \| off` | accept the Docker host's /24, e.g. for a local model server (default off) |
 | `mount = <abs path>[:rw]` | bind a host folder at the same path, read-only unless `:rw` (repeatable) |
+| `version = <tool> <version>` | install that release of a tool whose bundle declares `versioned = on` (currently `claude`); one line per tool, default `latest`. The project's line for a tool replaces the defaults' line; a defaults line for a tool the project does not enable is ignored |
 
 The effective whitelist is the defaults' `allow` entries, plus the hosts of every enabled tool, plus the project's `allow` entries, minus `deny`. Private, loopback, link-local, CGNAT, and multicast ranges are rejected; the Docker host is reached through `host-network` only. `mount` refuses `/`, container system paths, an ancestor of the project, and the project's `.git`/`.sbx`; `:rw` is refused for this repo, `~/.local/state/sbx`, and their ancestors.
+
+`version` grants nothing; it selects which release of an enabled tool goes into the image. The versions are part of the image's content hash, so changing a pin builds a new image on the next launch. `latest` is resolved when the image is built and stays as built until `sbx --rebuild`. A pinned release that cannot be installed fails the build. Pinning an old release can lose agent-level settings the release predates (for Claude Code, newer `managed-settings.json` keys), never the firewall or other base restrictions.
 
 Example `.sbx/config`:
 
@@ -71,11 +74,12 @@ allow = 203.0.113.0/24       # a provider reached by address range
 deny = developers.cloudflare.com
 host-network = on            # opencode talks to a model server on the host
 mount = /home/me/docs        # read-only reference folder
+version = claude 2.1.0       # pin Claude Code (the ACP adapter stays latest)
 ```
 
 ### Approval
 
-The first time `sbx` sees a project's `.sbx/config`, and whenever its content changes, it prints what the config changes relative to the defaults (tools, added and removed hosts and ranges, host-network, mounts) and asks `Apply this config? [y/N]`. Without a terminal it refuses, so run `sbx --up` once interactively before an editor launches the project over ACP. The approved hash is kept in `~/.local/state/sbx/<slug>/approved`.
+The first time `sbx` sees a project's `.sbx/config`, and whenever its content changes, it prints what the config changes relative to the defaults (tools, tool versions, added and removed hosts and ranges, host-network, mounts) and asks `Apply this config? [y/N]`. Without a terminal it refuses, so run `sbx --up` once interactively before an editor launches the project over ACP. The approved hash is kept in `~/.local/state/sbx/<slug>/approved`.
 
 ## Tool bundles
 
@@ -105,6 +109,9 @@ Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `
 | `tmpfs = <path>` | writable scratch, `noexec`, discarded on recreation (repeatable) |
 | `env = KEY=VALUE` | container environment (repeatable) |
 | `probe = <url>` | endpoint `verify.sh` requires to be reachable |
+| `versioned = on` | the bundle accepts a config `version` line (see below) |
+
+A versioned bundle's `install.sh` and `install-root.sh` get the selected release as `SBX_TOOL_VERSION` (`latest` when the config has no line for it). They must fail when a pinned release cannot be installed or installs as anything else. Its `verify.sh` compares the installed release with `bundle_version <tool>` (from `verify-lib.sh`, which reads `/usr/local/share/sbx/versions.list`) and fails on a mismatch. See `tools/claude/`.
 
 ## ACP
 
@@ -164,7 +171,7 @@ A tool's volumes survive disabling it and are mounted again when it is re-enable
 docker volume ls | grep home-marcin-tools-sandbox   # one project's volumes
 docker volume ls | grep sbx-npm-                     # every project's npm caches
 docker volume rm <volume-name>                      # container must be stopped
-docker images sbx-img                               # content-tagged images, one per tool combination
+docker images sbx-img                               # content-tagged images, one per tool and version combination
 docker image rm sbx-img:<hash>                      # prune an old one
 docker images | grep '^sbx-'                        # per-project tags
 ```

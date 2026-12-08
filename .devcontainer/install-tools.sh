@@ -19,7 +19,13 @@
 #   - each declared volume and tmpfs mount point exists and is owned by node,
 #     so a fresh named volume inherits node's ownership;
 #   - /usr/local/share/sbx/tools.list names exactly the installed bundles, and
-#     the bundle directories of unselected tools are removed from the image.
+#     the bundle directories of unselected tools are removed from the image;
+#   - each bundle's install scripts see SBX_TOOL_VERSION only when the
+#     TOOL_VERSIONS env ("<tool>=<version> ...", from the build arg) names that
+#     bundle, and never another bundle's; an entry for a tool not being
+#     installed, a duplicate, or a version outside [A-Za-z0-9][A-Za-z0-9._+-]*
+#     fails the build. /usr/local/share/sbx/versions.list records the entries
+#     as "<tool> <version>" for verify.sh.
 #
 # Nothing here grants anything at runtime: every runtime grant is a tool.conf
 # key that the host launcher validates.
@@ -70,6 +76,37 @@ check_install_tools() {
   done
 }
 
+# parse_versions <tool>... - fill VERSION[tool] from $TOOL_VERSIONS. The host
+# validated it already; this re-checks because the value lands in a package
+# spec inside an install script.
+declare -A VERSION=()
+parse_versions() {
+  local entry name ver
+  local -a entries=()
+  read -r -a entries <<<"${TOOL_VERSIONS:-}"
+  for entry in "${entries[@]}"; do
+    [[ "$entry" =~ ^([a-z0-9][a-z0-9-]*)=([A-Za-z0-9][A-Za-z0-9._+-]{0,63})$ ]] \
+      || die "TOOL_VERSIONS: invalid entry '$entry' (want <tool>=<version>)"
+    name="${BASH_REMATCH[1]}" ver="${BASH_REMATCH[2]}"
+    printf '%s\n' "$@" | grep -Fxq -- "$name" || die "TOOL_VERSIONS: '$name' is not among the tools being installed"
+    [ -z "${VERSION[$name]:-}" ] || die "TOOL_VERSIONS: '$name' given twice"
+    VERSION["$name"]="$ver"
+  done
+}
+
+# run_install <tool> <script> - run one install script with only its own
+# version in the environment.
+run_install() {
+  local t="$1" script="$2"
+  if [ -n "${VERSION[$t]:-}" ]; then
+    printf 'install-tools: %s: %s (version %s)\n' "$t" "$script" "${VERSION[$t]}"
+    ( cd "$TOOLS_DIR/$t" && SBX_TOOL_VERSION="${VERSION[$t]}" bash "./$script" )
+  else
+    printf 'install-tools: %s: %s\n' "$t" "$script"
+    ( cd "$TOOLS_DIR/$t" && unset SBX_TOOL_VERSION && bash "./$script" )
+  fi
+}
+
 check_tools() {
   local t
   check_names "$@"
@@ -100,19 +137,24 @@ mode="${1:-}"
 case "$mode" in
   install-user)
     check_install_tools "$@"
+    parse_versions "$@"
     for t in "$@"; do
-      printf 'install-tools: %s: install.sh\n' "$t"
-      ( cd "$TOOLS_DIR/$t" && bash ./install.sh )
+      run_install "$t" install.sh
     done
     ;;
 
   install-root)
     check_install_tools "$@"
+    parse_versions "$@"
     for t in "$@"; do
       if [ -f "$TOOLS_DIR/$t/install-root.sh" ]; then
-        printf 'install-tools: %s: install-root.sh\n' "$t"
-        ( cd "$TOOLS_DIR/$t" && bash ./install-root.sh )
+        run_install "$t" install-root.sh
       fi
+    done
+    # Here rather than in install-user: node cannot write $SBX itself.
+    : > "$SBX/versions.list"
+    for t in "$@"; do
+      if [ -n "${VERSION[$t]:-}" ]; then printf '%s %s\n' "$t" "${VERSION[$t]}" >> "$SBX/versions.list"; fi
     done
     # In this layer because a chmod in the config phase would copy every file
     # it touches (a whole Go toolchain, say) into a new layer.

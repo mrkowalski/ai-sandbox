@@ -4,7 +4,8 @@
 # node, in a child process. Asserts that Claude Code's managed settings run
 # the host-only guard hook, bypass permissions without a prompt, disable
 # claude.ai skill and plugin sync and claude.ai connectors, and that the
-# sandbox policy is the managed CLAUDE.md;
+# sandbox policy is the managed CLAUDE.md, and that the installed release is
+# the one a `version` pin asked for;
 # then drives the hook with a blocked and an allowed command.
 #
 # No `set -e`: every check runs and reports, whatever an earlier one found.
@@ -59,5 +60,20 @@ for cmd in 'git commit -m x' 'git status'; do
     [ -n "$out" ] && info "$(head -n 1 <<<"$out")"
   fi
 done
+
+# `claude --version` prints "<release> (Claude Code)".
+installed=$(claude --version 2>/dev/null | head -n 1)
+installed="${installed%% *}"
+if ! want=$(bundle_version claude); then
+  bad "claude: no version entry in $TOOL_VERSIONS_LIST - cannot tell what was requested"
+elif [ -z "$installed" ]; then
+  bad "claude: 'claude --version' printed nothing"
+elif [ "$want" = latest ]; then
+  ok "claude: installed release $installed (unpinned; latest when the image was built)"
+elif [ "$installed" = "$want" ]; then
+  ok "claude: installed release $installed matches the pin"
+else
+  bad "claude: installed release $installed, but the config pins $want"
+fi
 
 verify_finish

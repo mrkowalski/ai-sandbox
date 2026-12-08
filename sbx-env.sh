@@ -16,8 +16,10 @@
 #   - a project config that is new or changed since it was last approved takes
 #     effect only after interactive confirmation, and never without a terminal.
 #
-# Config keys: tools, allow, deny, host-network, mount. Only settings that
-# widen the sandbox are configurable; there is no key for a restriction.
+# Config keys: tools, allow, deny, host-network, mount, version. Only settings
+# that widen the sandbox are configurable, plus `version`, which picks the
+# release of an enabled tool and grants nothing; there is no key for a
+# restriction.
 
 SBX_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 SBX_DEVCONTAINER="$SBX_ROOT/.devcontainer"
@@ -284,6 +286,17 @@ _sbx_check_mount() {
 
 # ------------------------------------------------------------------ tools ----
 
+# sbx_versioned_tools - bundles whose tool.conf declares `versioned = on`, for
+# error messages. A plain match on data; nothing in the file is executed.
+sbx_versioned_tools() {
+    local t
+    for t in $(sbx_available_tools); do
+        grep -Eq '^[[:space:]]*versioned[[:space:]]*=[[:space:]]*on[[:space:]]*(#.*)?$' \
+            "$SBX_TOOLS_DIR/$t/tool.conf" && printf '%s\n' "$t"
+    done
+    return 0
+}
+
 sbx_available_tools() {
     local d
     for d in "$SBX_TOOLS_DIR"/*/; do
@@ -294,6 +307,7 @@ sbx_available_tools() {
 
 _sbx_reset_tools() {
     declare -gA SBX_TOOL_TYPE=() SBX_TOOL_ACP=() SBX_TOOL_BINS=() SBX_TOOL_PROBE=()
+    declare -gA SBX_TOOL_VERSIONED=()
     SBX_TOOL_VOLUMES=() SBX_TOOL_TMPFS=() SBX_TOOL_ENV=() SBX_TOOL_DOMAINS=()
 }
 
@@ -304,7 +318,7 @@ _sbx_load_tool() {
     local i n key v kinds=" " words acp_line=0 first
     local bins=" "
 
-    _sbx_parse "$conf" type bin acp volume tmpfs env probe
+    _sbx_parse "$conf" type bin acp volume tmpfs env probe versioned
     for i in "${!P_KEY[@]}"; do
         n="${P_LINE[$i]}" key="${P_KEY[$i]}" v="${P_VAL[$i]}"
         case "$key" in
@@ -348,6 +362,10 @@ _sbx_load_tool() {
                 if [ -n "${SBX_TOOL_PROBE[$t]:-}" ]; then _sbx_err "$conf" "$n" "probe given twice"
                 elif ! [[ "$v" =~ ^https://[a-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/?=\&%-]*)?$ ]]; then _sbx_err "$conf" "$n" "probe must be an https:// URL"
                 else SBX_TOOL_PROBE[$t]="$v"; fi ;;
+            versioned)
+                if [ -n "${SBX_TOOL_VERSIONED[$t]:-}" ]; then _sbx_err "$conf" "$n" "versioned given twice"
+                elif [ "$v" != on ]; then _sbx_err "$conf" "$n" "versioned must be 'on' (omit the key for off)"
+                else SBX_TOOL_VERSIONED[$t]=1; fi ;;
         esac
     done
 
@@ -392,6 +410,9 @@ _sbx_load_tool() {
 #   SBX_HOST_NETWORK    0 or 1
 #   SBX_MOUNTS          "<resolved path>|ro" or "<resolved path>|rw"
 #   SBX_PROJECT_CONFIG  the project config file, or empty when there is none
+#   SBX_TOOL_VERSIONS   "<tool>=<version>" for every enabled versioned tool,
+#                       sorted; `latest` when no config line selects one
+#   SBX_DEFAULT_VERSIONS  tool -> version, the defaults file's own pins
 #   SBX_TOOL_*          per-tool declarations of the enabled tools
 #
 # Returns 1 after printing every error, each naming its file and line.
@@ -399,11 +420,14 @@ sbx_resolve() {
     local defaults_only=0 ws file i n key v t tools_seen hn_seen
     local -a files=() avail=() req_tools=() allow=() deny=() deny_origin=() mounts=()
     local tools_value="" tools_origin="" hn_value=""
+    local -A ver_value=() ver_origin=() ver_seen=()
 
     if [ "${1:-}" = "--defaults-only" ]; then defaults_only=1; shift; fi
     ws="$1"
     _SBX_ERRORS=0
     SBX_TOOLS=() SBX_WHITELIST=() SBX_HOST_NETWORK=0 SBX_MOUNTS=() SBX_PROJECT_CONFIG=""
+    SBX_TOOL_VERSIONS=()
+    declare -gA SBX_DEFAULT_VERSIONS=()
     _sbx_reset_tools
 
     mapfile -t avail < <(sbx_available_tools)
@@ -415,8 +439,8 @@ sbx_resolve() {
     fi
 
     for file in "${files[@]}"; do
-        _sbx_parse "$file" tools allow deny host-network mount
-        tools_seen=0 hn_seen=0
+        _sbx_parse "$file" tools allow deny host-network mount version
+        tools_seen=0 hn_seen=0 ver_seen=()
         for i in "${!P_KEY[@]}"; do
             n="${P_LINE[$i]}" key="${P_KEY[$i]}" v="${P_VAL[$i]}"
             case "$key" in
@@ -434,6 +458,18 @@ sbx_resolve() {
                 mount)
                     if _sbx_check_mount "$v" "$ws"; then mounts+=("$_SBX_MOUNT")
                     else _sbx_err "$file" "$n" "$_SBX_WHY"; fi ;;
+                version)
+                    # The value reaches an install script's package spec, so
+                    # the pattern admits no shell or path syntax.
+                    if ! [[ "$v" =~ ^([a-z0-9][a-z0-9-]*)[[:space:]]+([A-Za-z0-9][A-Za-z0-9._+-]{0,63})$ ]]; then
+                        _sbx_err "$file" "$n" "version must be '<tool> <version>', the version matching [A-Za-z0-9][A-Za-z0-9._+-]* (64 characters at most)"
+                        continue
+                    fi
+                    t="${BASH_REMATCH[1]}"
+                    if [ -n "${ver_seen[$t]:-}" ]; then _sbx_err "$file" "$n" "version for '$t' given twice"; continue; fi
+                    # Per tool, the project's line replaces the defaults' line.
+                    ver_seen[$t]=1 ver_value[$t]="${BASH_REMATCH[2]}" ver_origin[$t]="$file:$n"
+                    if [ "$file" = "$SBX_DEFAULTS" ]; then SBX_DEFAULT_VERSIONS[$t]="${BASH_REMATCH[2]}"; fi ;;
             esac
         done
     done
@@ -452,6 +488,27 @@ sbx_resolve() {
 
     if [ "$_SBX_ERRORS" -eq 0 ]; then
         for t in "${SBX_TOOLS[@]}"; do _sbx_load_tool "$t"; done
+    fi
+
+    # Versions: only for bundles that accept one. Checked once the bundles are
+    # loaded, since only tool.conf says whether one is versioned. A defaults
+    # pin for a tool this project does not enable is ignored: the shipped
+    # defaults enable nothing, and sbx_approve resolves them on their own.
+    if [ "$_SBX_ERRORS" -eq 0 ]; then
+        local -a versioned=()
+        mapfile -t versioned < <(sbx_versioned_tools)
+        for t in "${!ver_value[@]}"; do
+            if ! sbx_in "$t" "${versioned[@]}"; then
+                _sbx_err "${ver_origin[$t]%:*}" "${ver_origin[$t]##*:}" \
+                    "tool '$t' does not accept a version (versioned bundles: ${versioned[*]:-none})"
+            elif ! sbx_in "$t" "${SBX_TOOLS[@]}" && [ "${ver_origin[$t]%:*}" != "$SBX_DEFAULTS" ]; then
+                _sbx_err "${ver_origin[$t]%:*}" "${ver_origin[$t]##*:}" \
+                    "version for '$t', which is not enabled (tools: ${SBX_TOOLS[*]:-none})"
+            fi
+        done
+        for t in "${SBX_TOOLS[@]}"; do
+            if [ -n "${SBX_TOOL_VERSIONED[$t]:-}" ]; then SBX_TOOL_VERSIONS+=("$t=${ver_value[$t]:-latest}"); fi
+        done
     fi
 
     # Whitelist: defaults and project allows plus the tools' entries, minus
@@ -502,6 +559,7 @@ sbx_dump() {
     for x in "${SBX_TOOL_VOLUMES[@]}"; do printf 'volume: %s\n' "$x"; done
     for x in "${SBX_TOOL_TMPFS[@]}"; do printf 'tmpfs: %s\n' "$x"; done
     for x in "${SBX_TOOL_ENV[@]}"; do printf 'env: %s\n' "$x"; done
+    for x in "${SBX_TOOL_VERSIONS[@]}"; do printf 'version: %s|%s\n' "${x%%=*}" "${x#*=}"; done
     for x in "${SBX_TOOLS[@]}"; do
         [ -n "${SBX_TOOL_ACP[$x]:-}" ] && printf 'acp: %s|%s\n' "$x" "${SBX_TOOL_ACP[$x]}"
     done
@@ -518,8 +576,8 @@ sbx_dump() {
 # stdin and stderr it never prompts: piped input cannot approve a config.
 sbx_approve() {
     local ws="$1" cfg="$1/.sbx/config" slug state hash ans x
-    local -a def_tools def_wl def_mounts cur_tools cur_wl cur_mounts
-    local def_hn cur_hn
+    local -a def_tools def_wl def_mounts cur_tools cur_wl cur_mounts cur_ver
+    local def_hn cur_hn dv ver_diff=0
 
     [ -e "$cfg" ] || return 0
     slug=$(sbx_slug "$ws") || return 1
@@ -531,7 +589,7 @@ sbx_approve() {
     fi
 
     cur_tools=("${SBX_TOOLS[@]}") cur_wl=("${SBX_WHITELIST[@]}")
-    cur_mounts=("${SBX_MOUNTS[@]}") cur_hn="$SBX_HOST_NETWORK"
+    cur_mounts=("${SBX_MOUNTS[@]}") cur_hn="$SBX_HOST_NETWORK" cur_ver=("${SBX_TOOL_VERSIONS[@]}")
     if ! sbx_resolve --defaults-only "$ws"; then
         printf 'sbx: the defaults do not resolve on their own\n' >&2
         return 1
@@ -545,6 +603,15 @@ sbx_approve() {
         if [ "${cur_tools[*]}" != "${def_tools[*]}" ]; then
             printf '  tools:         %s   (defaults: %s)\n' "${cur_tools[*]:-none}" "${def_tools[*]:-none}"
         fi
+        # Against what the defaults would install for the tool, whether or not
+        # the defaults enable it.
+        for x in "${cur_ver[@]}"; do
+            dv="${SBX_DEFAULT_VERSIONS[${x%%=*}]:-latest}"
+            if [ "${x#*=}" != "$dv" ]; then
+                ver_diff=1
+                printf '  version:       %s %s   (defaults: %s)\n' "${x%%=*}" "${x#*=}" "$dv"
+            fi
+        done
         for x in "${cur_wl[@]}"; do
             sbx_in "$x" "${def_wl[@]}" || printf '  + egress:      %s\n' "$x"
         done
@@ -560,7 +627,7 @@ sbx_approve() {
                 "$([ "${x##*|}" = rw ] && echo READ-WRITE || echo read-only)"
         done
         if [ "${cur_tools[*]}" = "${def_tools[*]}" ] && [ "$cur_hn" = "$def_hn" ] &&
-           [ "${cur_wl[*]}" = "${def_wl[*]}" ] && [ "${#cur_mounts[@]}" -eq 0 ]; then
+           [ "${cur_wl[*]}" = "${def_wl[*]}" ] && [ "${#cur_mounts[@]}" -eq 0 ] && [ "$ver_diff" -eq 0 ]; then
             printf '  (nothing: it resolves to the defaults)\n'
         fi
         printf '\n'

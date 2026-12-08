@@ -34,6 +34,18 @@ fi
 HOST_ONLY_LIST=/usr/local/etc/host-only-commands.txt
 HOST_ONLY_CHECK=/usr/local/bin/host-only-check
 HOST_ONLY_POLICY=/etc/sbx/sandbox-policy.md
+TOOL_VERSIONS_LIST=/usr/local/share/sbx/versions.list
+
+# bundle_version <tool> - the version the image was built with for a
+# `versioned = on` bundle (`latest` or a pin); returns 1 when it has no entry.
+bundle_version() {
+  local t v
+  [ -r "$TOOL_VERSIONS_LIST" ] || return 1
+  while read -r t v; do
+    if [ "$t" = "$1" ] && [ -n "$v" ]; then printf '%s\n' "$v"; return 0; fi
+  done < "$TOOL_VERSIONS_LIST"
+  return 1
+}
 
 section() { printf '\n%s%s== %s ==%s\n' "$C_B" "$C_C" "$1" "$C_0"; }
 ok()      { printf '  %s[ PASS ]%s %s\n' "$C_G" "$C_0" "$1"; PASS=$((PASS + 1)); }

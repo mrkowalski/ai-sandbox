@@ -58,7 +58,9 @@
 #
 #  12. Each tool's `bin` entries, and each agent's `acp` command, are on PATH
 #      from a read-only package dir; each bundle script resolves to the
-#      read-only /usr/local/share/sbx/bin
+#      read-only /usr/local/share/sbx/bin; each `versioned = on` bundle has a
+#      versions.list entry (whether the installed release matches it is that
+#      bundle's own check, 15)
 #  13. Each tool's `tmpfs` directories are writable and noexec
 #
 # and that the config governing the container cannot be changed from inside:
@@ -1249,6 +1251,14 @@ for t in "${INSTALLED_TOOLS[@]}"; do
     fi
   elif [ "$(conf_values "$conf" type | head -n 1)" = agent ]; then
     bad "$t: agent bundle declares no acp command"
+  fi
+
+  if [ "$(conf_values "$conf" versioned | head -n 1)" = on ]; then
+    if v=$(bundle_version "$t"); then
+      ok "$t: built with version '$v'"
+    else
+      bad "$t: versioned bundle has no entry in $TOOL_VERSIONS_LIST - the image was built without TOOL_VERSIONS"
+    fi
   fi
 
   for f in "$SBX_SHARE/tools/$t/bin"/*; do

@@ -88,23 +88,28 @@ NAME="sbx-$SLUG"
 sbx_resolve "$WS" || die "invalid config; nothing was started"
 sbx_approve "$WS" || exit 1
 
-# 3. Image, tagged by content: the sandbox files that go into the build, and
-#    the tool list. Domains are not in it; they never enter the image.
+# 3. Image, tagged by content: the sandbox files that go into the build, the
+#    tool list, and the tool versions. Domains are not in it; they never enter
+#    the image. `latest` hashes as itself, so it is resolved at build time and
+#    stays as built until --rebuild.
 TOOLS="${SBX_TOOLS[*]}"
+TOOL_VERSIONS="${SBX_TOOL_VERSIONS[*]}"
 IMAGE_HASH=$(
     {
         cd "$SBX_DEVCONTAINER"
         find . -type f ! -path ./CLAUDE.md ! -path ./sbx-defaults.conf -print0 \
             | LC_ALL=C sort -z | xargs -0 sha256sum
         printf 'tools=%s\n' "$TOOLS"
+        printf 'versions=%s\n' "$TOOL_VERSIONS"
     } | sha256sum | cut -c1-16
 )
 IMAGE="sbx-img:$IMAGE_HASH"
 
 if [ "$rebuild" -eq 1 ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-    build_args=(--build-arg "TOOLS=$TOOLS" -t "$IMAGE")
+    build_args=(--build-arg "TOOLS=$TOOLS" --build-arg "TOOL_VERSIONS=$TOOL_VERSIONS" -t "$IMAGE")
     [ "$rebuild" -eq 1 ] && build_args+=(--no-cache)
-    printf 'sbx: building %s (tools: %s)\n' "$IMAGE" "${TOOLS:-none}" >&2
+    printf 'sbx: building %s (tools: %s%s)\n' "$IMAGE" "${TOOLS:-none}" \
+        "${TOOL_VERSIONS:+; versions: $TOOL_VERSIONS}" >&2
     docker build "${build_args[@]}" "$SBX_DEVCONTAINER" >&2 </dev/null \
         || die "the image build failed; nothing was started"
 fi
