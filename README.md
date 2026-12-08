@@ -2,7 +2,7 @@
 
 ## What is it?
 
-A Docker dev container that restricts a coding agent (Claude Code, opencode, ...) to the current folder and a whitelist of hosts. It is headless; it contains no human-facing features. It makes cost the only risk of running an agent with permission prompts off.
+A Docker dev container that restricts a coding agent (Claude Code, opencode, ...) to the current folder and a whitelist of hosts. It is headless; it contains no human-facing features. It makes cost the only risk of running an agent with permission prompts off, unless the project enables the [`docker` tool](#docker-uncontained), which gives that up.
 
 ### Whatever runs inside it:
 
@@ -10,6 +10,8 @@ A Docker dev container that restricts a coding agent (Claude Code, opencode, ...
 - has a read-only filesystem except for the project, volumes, and tmpfs
 - has no outbound network access except to the hosts and IPv4 ranges in its resolved config
 - cannot change the config that governs it: `.sbx/` and the firewall policy are mounted read-only
+
+None of this holds in a project that enables `docker`: see [Docker (uncontained)](#docker-uncontained).
 
 ### Base vs config
 
@@ -85,7 +87,7 @@ The first time `sbx` sees a project's `.sbx/config`, and whenever its content ch
 
 Each tool is one directory under `.devcontainer/tools/<name>/`, enabled as a unit by `tools`. A project's image contains only the tools its config enables; images are tagged `sbx-img:<content hash>` and shared by projects with the same tools. Bundles come only from this repo.
 
-Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `antigravity` (Google's Antigravity CLI, run as `agy`; versioned, but a pin installs only while it is the current release unless its `install-root.sh` has a `PINS` row for it; sign in with Google on first run; the Gemini API-key route needs `allow = generativelanguage.googleapis.com`), `opencode` (v1, `opencode-ai`), `opencode2` (v2, `@opencode/cli`, run as `opencode2`; cannot be enabled together with `opencode`, since both keep state at the same paths), `openspec` (the OpenSpec CLI, telemetry off, no hosts of its own), `go` (Go pinned by `GO_VERSION` in its `install-root.sh`, plus gopls, for Claude Code's `gopls-lsp` plugin; no hosts of its own, so a project with dependencies adds `allow = proxy.golang.org` and `allow = sum.golang.org`; `GOTOOLCHAIN=local`), and `tmux` (see [tmux sessions and transcripts](#tmux-sessions-and-transcripts); no hosts of its own).
+Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `antigravity` (Google's Antigravity CLI, run as `agy`; versioned, but a pin installs only while it is the current release unless its `install-root.sh` has a `PINS` row for it; sign in with Google on first run; the Gemini API-key route needs `allow = generativelanguage.googleapis.com`), `opencode` (v1, `opencode-ai`), `opencode2` (v2, `@opencode/cli`, run as `opencode2`; cannot be enabled together with `opencode`, since both keep state at the same paths), `openspec` (the OpenSpec CLI, telemetry off, no hosts of its own), `go` (Go pinned by `GO_VERSION` in its `install-root.sh`, plus gopls, for Claude Code's `gopls-lsp` plugin; no hosts of its own, so a project with dependencies adds `allow = proxy.golang.org` and `allow = sum.golang.org`; `GOTOOLCHAIN=local`), `tmux` (see [tmux sessions and transcripts](#tmux-sessions-and-transcripts); no hosts of its own), and `docker` (the Docker CLI with the compose and buildx plugins, against the host's daemon; **not contained**, see [Docker (uncontained)](#docker-uncontained)).
 
 | File | Purpose |
 |---|---|
@@ -110,6 +112,7 @@ Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `
 | `env = KEY=VALUE` | container environment (repeatable) |
 | `probe = <url>` | endpoint `verify.sh` requires to be reachable |
 | `versioned = on` | the bundle accepts a config `version` line (see below) |
+| `host-socket = docker` | bind the host's Docker socket into the container and add its group; removes containment. Accepted only from the `docker` bundle |
 
 A versioned bundle's `install.sh` and `install-root.sh` get the selected release as `SBX_TOOL_VERSION` (`latest` when the config has no line for it). They must fail when a pinned release cannot be installed or installs as anything else. Its `verify.sh` compares the installed release with `bundle_version <tool>` (from `verify-lib.sh`, which reads `/usr/local/share/sbx/versions.list`) and fails on a mismatch. See `tools/claude/`.
 
@@ -214,3 +217,22 @@ The directory holds a `.gitignore` of `*`, so transcripts stay out of `git statu
 - Only scrollback is saved: up to `history-limit` lines, and anything a program cleared from the history is gone.
 - A pane removed without its command exiting (`kill-pane`, `kill-session`, `kill-server`, a container stop or recreation) is not saved. Exit the shell instead.
 - The folder is in the workspace, so the agent can read and edit transcripts, including earlier sessions' output.
+
+## Docker (uncontained)
+
+With `tools = claude docker`, the agent gets the Docker CLI, `docker compose` and `docker buildx`, talking to the **host's** Docker daemon through its socket. No daemon runs in the sandbox, and the bundle adds no hosts: pulls and builds happen in the host daemon, outside the firewall.
+
+**This gives up containment.** Whoever can use the socket can run `docker run --privileged --network host -v /:/host ...`: every guarantee above (firewall, read-only `.git`, no credentials, read-only config) can be bypassed. On a rootful host that is root on the host; with [rootless Docker](https://docs.docker.com/engine/security/rootless/) it is the host user's account, which is still everything the user can reach. The sandbox policy asks agents not to use Docker to get around the host-only rules, but nothing enforces that. Enable it only for a project and agent you would trust with that.
+
+What `sbx` does when `docker` is enabled:
+
+- the approval prompt adds a `NOT CONTAINED` block, and every launch prints a `NOT CONTAINED` warning on stderr (including when the defaults enable `docker` and there is no prompt);
+- the socket is the one the host's own CLI would use (`docker context inspect`: `DOCKER_HOST`, then the current context), so rootful (`/var/run/docker.sock`), rootless (`$XDG_RUNTIME_DIR/docker.sock`) and Desktop all work. It is bound at `/var/run/docker.sock` and its group is added to `node`. A `tcp://` or `ssh://` endpoint, or a socket that does not exist, stops the launch;
+- verification ends `VERIFIED (UNCONTAINED: docker)`, and `NOT VERIFIED` when the host daemon is unreachable.
+
+Caveats:
+
+- **Paths are host paths.** The daemon resolves bind mounts on the host. Paths in the workspace work (`./src:/app` in a compose file), since the project sits at the same path on both sides; paths under the sandbox's `/tmp`, its volumes, or `/home/node` do not exist on the host.
+- **Published ports listen on the host**, not in the sandbox. To reach one from inside, set `host-network = on` and use the Docker host's gateway address. Attaching the sandbox to a compose network is not supported.
+- `~/.docker` (CLI config, buildx state) is a tmpfs: a `docker login` lasts until the container is recreated. Registry credentials come from the CLI's config, not the daemon, so pulling a private image needs a `docker login` inside the sandbox after each recreation.
+- Projects without `docker` are unaffected: no CLI, no socket, plain `VERIFIED`.

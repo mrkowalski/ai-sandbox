@@ -4,13 +4,13 @@
 
 - Definition of a headless Docker dev container that sandboxes coding agents (Claude Code, opencode). Not an application: no source tree, no package manifest.
 - Deliverable: `.devcontainer/` (base image, tool bundles in `tools/`, defaults in `sbx-defaults.conf`) and the host launcher (`bin/sbx`, `sbx-env.sh`, `sbx-acp.sh`). README and `openspec/` describe or plan it.
-- Goal: an agent running with permission prompts off is safe. Agent sees only the bind-mounted project, reaches only whitelisted hosts, cannot `git push` or write `.git`. Cost is the only remaining risk.
+- Goal: an agent running with permission prompts off is safe unless the `docker` tool is enabled. Agent sees only the bind-mounted project, reaches only whitelisted hosts, cannot `git push` or write `.git`. Cost is the only remaining risk. A project that enables `docker` gets the host's Docker socket (`host-socket`) and is not contained: the agent has the host daemon's privileges, flagged at approval, on every launch, and as `VERIFIED (UNCONTAINED: docker)`.
 - Test suite: `verify.sh`.
 - Enforcement files and their rationale: `.devcontainer/CLAUDE.md` (auto-loaded under that dir). Read before editing anything there; every change there changes the sandbox's guarantees.
 
 ## Inside the sandbox (`$DEVCONTAINER=true`)
 
-- No `docker`, `podman`, or `devcontainer` CLI: cannot build, run, or rebuild the container.
+- No `podman` or `devcontainer` CLI, and no `docker` CLI unless the `docker` tool is enabled (then it drives the host daemon): cannot build, run, or rebuild the sandbox's own container.
 - Rootfs read-only. Writable: project folder (at its host path), `/tmp`, `/home/node/.npm`, `/home/node/.cache/uv`, plus each installed tool's declared volumes and tmpfs (e.g. `/home/node/.claude`). `.sbx/` and `/usr/local/etc/sbx` are read-only.
 - Project `.git` is mounted read-only: commit, stage, stash, etc. fail by design.
 - `/tmp` is `noexec` tmpfs: anything executed from there exits 126.

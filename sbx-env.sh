@@ -14,7 +14,10 @@
 #   - an unknown key, a malformed line, an unknown tool, or a value that fails
 #     validation aborts resolution with a message naming the file and line;
 #   - a project config that is new or changed since it was last approved takes
-#     effect only after interactive confirmation, and never without a terminal.
+#     effect only after interactive confirmation, and never without a terminal;
+#   - `host-socket`, the one tool.conf key that removes containment, is
+#     accepted only as `host-socket = docker` in the `docker` bundle; the
+#     approval prompt flags a config that enables it as NOT CONTAINED.
 #
 # Config keys: tools, allow, deny, host-network, mount, version. Only settings
 # that widen the sandbox are configurable, plus `version`, which picks the
@@ -308,7 +311,7 @@ sbx_available_tools() {
 _sbx_reset_tools() {
     declare -gA SBX_TOOL_TYPE=() SBX_TOOL_ACP=() SBX_TOOL_BINS=() SBX_TOOL_PROBE=()
     declare -gA SBX_TOOL_VERSIONED=()
-    SBX_TOOL_VOLUMES=() SBX_TOOL_TMPFS=() SBX_TOOL_ENV=() SBX_TOOL_DOMAINS=()
+    SBX_HOST_SOCKET="" SBX_TOOL_VOLUMES=() SBX_TOOL_TMPFS=() SBX_TOOL_ENV=() SBX_TOOL_DOMAINS=()
 }
 
 # _sbx_load_tool <name> - parse and validate one bundle's tool.conf and
@@ -316,9 +319,9 @@ _sbx_reset_tools() {
 _sbx_load_tool() {
     local t="$1" dir="$SBX_TOOLS_DIR/$1" conf="$SBX_TOOLS_DIR/$1/tool.conf"
     local i n key v kinds=" " words acp_line=0 first
-    local bins=" "
+    local bins=" " hs_seen=0
 
-    _sbx_parse "$conf" type bin acp volume tmpfs env probe versioned
+    _sbx_parse "$conf" type bin acp volume tmpfs env probe versioned host-socket
     for i in "${!P_KEY[@]}"; do
         n="${P_LINE[$i]}" key="${P_KEY[$i]}" v="${P_VAL[$i]}"
         case "$key" in
@@ -366,6 +369,15 @@ _sbx_load_tool() {
                 if [ -n "${SBX_TOOL_VERSIONED[$t]:-}" ]; then _sbx_err "$conf" "$n" "versioned given twice"
                 elif [ "$v" != on ]; then _sbx_err "$conf" "$n" "versioned must be 'on' (omit the key for off)"
                 else SBX_TOOL_VERSIONED[$t]=1; fi ;;
+            host-socket)
+                # Hands the host's container engine to the sandbox, which
+                # bypasses every base restriction. A second bundle may take
+                # it only through an edit here, never by a new folder alone.
+                if [ "$hs_seen" -eq 1 ]; then _sbx_err "$conf" "$n" "host-socket given twice"
+                elif [ "$t" != docker ]; then _sbx_err "$conf" "$n" "host-socket is accepted only from the 'docker' bundle"
+                elif [ "$v" != docker ]; then _sbx_err "$conf" "$n" "host-socket must be 'docker'"
+                else SBX_HOST_SOCKET+="${SBX_HOST_SOCKET:+ }$t"; fi
+                hs_seen=1 ;;
         esac
     done
 
@@ -413,6 +425,8 @@ _sbx_load_tool() {
 #   SBX_TOOL_VERSIONS   "<tool>=<version>" for every enabled versioned tool,
 #                       sorted; `latest` when no config line selects one
 #   SBX_DEFAULT_VERSIONS  tool -> version, the defaults file's own pins
+#   SBX_HOST_SOCKET     enabled tools that declare `host-socket` (space-
+#                       separated; empty unless the sandbox is uncontained)
 #   SBX_TOOL_*          per-tool declarations of the enabled tools
 #
 # Returns 1 after printing every error, each naming its file and line.
@@ -554,6 +568,7 @@ sbx_dump() {
     local x
     printf 'tools: %s\n' "${SBX_TOOLS[*]}"
     printf 'host-network: %s\n' "$SBX_HOST_NETWORK"
+    [ -n "$SBX_HOST_SOCKET" ] && printf 'host-socket: %s\n' "$SBX_HOST_SOCKET"
     for x in "${SBX_WHITELIST[@]}"; do printf 'allow: %s\n' "$x"; done
     for x in "${SBX_MOUNTS[@]}"; do printf 'mount: %s\n' "$x"; done
     for x in "${SBX_TOOL_VOLUMES[@]}"; do printf 'volume: %s\n' "$x"; done
@@ -577,7 +592,7 @@ sbx_dump() {
 sbx_approve() {
     local ws="$1" cfg="$1/.sbx/config" slug state hash ans x
     local -a def_tools def_wl def_mounts cur_tools cur_wl cur_mounts cur_ver
-    local def_hn cur_hn dv ver_diff=0
+    local def_hn cur_hn cur_hs dv ver_diff=0
 
     [ -e "$cfg" ] || return 0
     slug=$(sbx_slug "$ws") || return 1
@@ -590,6 +605,7 @@ sbx_approve() {
 
     cur_tools=("${SBX_TOOLS[@]}") cur_wl=("${SBX_WHITELIST[@]}")
     cur_mounts=("${SBX_MOUNTS[@]}") cur_hn="$SBX_HOST_NETWORK" cur_ver=("${SBX_TOOL_VERSIONS[@]}")
+    cur_hs="$SBX_HOST_SOCKET"
     if ! sbx_resolve --defaults-only "$ws"; then
         printf 'sbx: the defaults do not resolve on their own\n' >&2
         return 1
@@ -629,6 +645,13 @@ sbx_approve() {
         if [ "${cur_tools[*]}" = "${def_tools[*]}" ] && [ "$cur_hn" = "$def_hn" ] &&
            [ "${cur_wl[*]}" = "${def_wl[*]}" ] && [ "${#cur_mounts[@]}" -eq 0 ] && [ "$ver_diff" -eq 0 ]; then
             printf '  (nothing: it resolves to the defaults)\n'
+        fi
+        if [ -n "$cur_hs" ]; then
+            printf '\n  NOT CONTAINED: %s gets the host'"'"'s Docker socket.\n' "$cur_hs"
+            printf '  The agent can start containers outside this sandbox, so it gets the host\n'
+            printf '  daemon'"'"'s privileges: root on the host when Docker runs as root, the host\n'
+            printf '  user'"'"'s account when it runs rootless. The firewall, the read-only .git,\n'
+            printf '  and the absence of credentials no longer hold.\n'
         fi
         printf '\n'
     } >&2

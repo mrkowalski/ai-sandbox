@@ -67,6 +67,12 @@ something for the user to decide.
 A blocked command here is the sandbox working as designed, not a defect to
 route around.
 
+Where Docker is available in here, it talks to the host's daemon, outside
+the sandbox. It is for the project's own images and services. Do not use it to
+run a host-only command, to reach a host the firewall blocks, or to write the
+repository's `.git` - for example by running git in a container that binds the
+repository. Hand those steps to the user exactly as above.
+
 ## Intermediate scripts
 
 When you write a script to do your own work - munging data, probing

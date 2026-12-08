@@ -80,7 +80,10 @@
 #      returns 0 promptly when handed a URL
 #
 # Prints "VERIFIED" and exits 0 when every required check passes, otherwise
-# prints a summary of the failures and exits 1.
+# prints a summary of the failures and exits 1. When an installed bundle's
+# tool.conf declares `host-socket` (only `docker` may), the sandbox is not
+# contained - the host's container engine can bypass every check above - and
+# a pass prints "VERIFIED (UNCONTAINED: <tools>)" instead.
 #
 # Usage:
 #   verify.sh                  run every check
@@ -775,8 +778,10 @@ done
 # slug really did pool every project's agent credentials into one volume.
 # That is no longer the failure mode, and the comment should not imply it is.
 #
-# The container has no Docker socket, so the volume names are read from the
-# mount table, where the volume driver's host path carries the name:
+# Volume names are read from the mount table, not from Docker: only an
+# uncontained image (a `host-socket` bundle) has a socket, and even there it
+# is the host daemon's view, not something this check should depend on. In
+# the mount table, the volume driver's host path carries the name:
 #
 #   /var/lib/docker/volumes/sbx-claude-config-<slug>-<id>/_data
 #
@@ -1435,6 +1440,17 @@ if [ "$FAIL" -gt 0 ]; then
   for c in "${FAILED_CHECKS[@]}"; do printf '  - %s\n' "$c"; done
   printf '\n%sNOT VERIFIED%s - the sandbox is not in the expected state.\n' "$C_R$C_B" "$C_0"
   exit 1
+fi
+
+# Derived from the image like every other expectation; no list of its own.
+UNCONTAINED=()
+for t in "${INSTALLED_TOOLS[@]}"; do
+  [ -n "$(conf_values "$(tool_conf "$t")" host-socket)" ] && UNCONTAINED+=("$t")
+done
+if [ "${#UNCONTAINED[@]}" -gt 0 ]; then
+  printf '\n%sVERIFIED (UNCONTAINED: %s)%s - the host'"'"'s container engine is reachable from inside.\n' \
+    "$C_Y$C_B" "${UNCONTAINED[*]}" "$C_0"
+  exit 0
 fi
 
 printf '\n%sVERIFIED%s\n' "$C_G$C_B" "$C_0"

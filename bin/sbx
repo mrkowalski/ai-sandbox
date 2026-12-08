@@ -12,7 +12,13 @@
 #     starts;
 #   - the project's container is reused only when it was created from the same
 #     resolved config and image; otherwise it is recreated, so a changed config
-#     is never silently ignored.
+#     is never silently ignored;
+#   - the host's Docker socket reaches the container only when an enabled
+#     bundle declares `host-socket`: then the Unix socket of the host's current
+#     Docker context is bound at /var/run/docker.sock with its group added, a
+#     NOT CONTAINED warning goes to stderr on every launch, and an endpoint
+#     that is not an existing Unix socket stops the launch before anything
+#     starts. No other launch gets a socket or that group.
 #
 # Usage:
 #   sbx [--rebuild] [--up] [--] <cmd> [args...]
@@ -88,6 +94,24 @@ NAME="sbx-$SLUG"
 sbx_resolve "$WS" || die "invalid config; nothing was started"
 sbx_approve "$WS" || exit 1
 
+# Host Docker socket, only for a bundle that declares `host-socket`. Resolved
+# the way the host's own CLI does (DOCKER_HOST, then the current context), so
+# rootful, rootless and Desktop sockets all work without guessing a path.
+DOCKER_SOCK="" DOCKER_GID=""
+if [ -n "$SBX_HOST_SOCKET" ]; then
+    endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}' </dev/null 2>/dev/null) \
+        || die "$SBX_HOST_SOCKET: cannot read the host's Docker endpoint ('docker context inspect' failed); nothing was started"
+    [[ "$endpoint" == unix://* ]] \
+        || die "$SBX_HOST_SOCKET: the host's Docker endpoint is '$endpoint'; only a local Unix socket (unix://) can be passed in. Nothing was started."
+    DOCKER_SOCK="${endpoint#unix://}"
+    [ -S "$DOCKER_SOCK" ] \
+        || die "$SBX_HOST_SOCKET: the host's Docker endpoint '$endpoint' is not an existing socket; nothing was started"
+    [[ "$DOCKER_SOCK" != *,* ]] || die "the Docker socket path contains a comma, which the mount syntax cannot carry: $DOCKER_SOCK"
+    DOCKER_GID=$(stat -c %g "$DOCKER_SOCK") || die "cannot read the group of $DOCKER_SOCK"
+    printf 'sbx: WARNING: NOT CONTAINED - %s has the host Docker socket (%s); the agent has the host daemon'"'"'s privileges.\n' \
+        "$SBX_HOST_SOCKET" "$DOCKER_SOCK" >&2
+fi
+
 # 3. Image, tagged by content: the sandbox files that go into the build, the
 #    tool list, and the tool versions. Domains are not in it; they never enter
 #    the image. `latest` hashes as itself, so it is resolved at build time and
@@ -143,6 +167,12 @@ for m in "${SBX_MOUNTS[@]}"; do
     if [ "${m##*|}" = rw ]; then mounts+=("source=$p,target=$p,type=bind")
     else mounts+=("source=$p,target=$p,type=bind,readonly"); fi
 done
+# A numeric gid needs no matching group in the image. Both values land in the
+# generated config, so a changed socket recreates the container.
+if [ -n "$DOCKER_SOCK" ]; then
+    mounts+=("source=$DOCKER_SOCK,target=/var/run/docker.sock,type=bind")
+    runargs+=("--group-add=$DOCKER_GID")
+fi
 
 # json_array <string>... - a JSON array of the arguments. `jq --args` is
 # avoided: jq would read an argument such as --name=... as one of its own options.
