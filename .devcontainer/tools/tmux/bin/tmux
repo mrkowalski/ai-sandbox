@@ -1,0 +1,10 @@
+#!/bin/bash
+#
+# tmux - the tmux bundle's tmux with UTF-8 forced (-u). The container has no
+# UTF-8 locale, and without it tmux draws every non-ASCII character as `_`.
+#
+# Invocation: tmux [args...]   (sbx tmux, sbx tmux attach, ...)
+
+set -euo pipefail
+
+exec /usr/bin/tmux -u "$@"

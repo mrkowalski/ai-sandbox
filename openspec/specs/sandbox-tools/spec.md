@@ -234,6 +234,25 @@ The base image SHALL NOT contain the Antigravity CLI. It SHALL be available only
 - **WHEN** `agy` starts in a container where `~/.gemini/GEMINI.md` is missing or edited
 - **THEN** it is replaced with the sandbox policy before the agent runs
 
+### Requirement: tmux is an optional tool
+
+The base image SHALL NOT contain tmux. It SHALL be available only as the `tmux` tool bundle, which a config enables through `tools`, and SHALL run with UTF-8 forced. Its configuration SHALL be the bundle's `tmux.conf`, baked read-only into `/etc/tmux.conf` and followed by the bundle's transcript settings. The bundle SHALL add no reachable host.
+
+#### Scenario: Not enabled
+
+- **WHEN** a project's resolved `tools` does not list `tmux`
+- **THEN** `tmux` is not on `PATH` in its container
+
+#### Scenario: Pane exits
+
+- **WHEN** a command in a tmux pane exits
+- **THEN** the pane's scrollback is saved as plain text in `.tmux-transcripts/` in the workspace, a directory that ignores itself in git, and the pane is then removed
+
+#### Scenario: Verification writes no transcript into the workspace
+
+- **WHEN** the bundle's `verify.sh` checks the transcript hook
+- **THEN** it runs a private tmux server whose transcripts go to a scratch directory
+
 ### Requirement: Bundles opt in to versions
 
 A bundle SHALL accept a version only when its `tool.conf` declares it. Its install scripts SHALL receive the selected version (`latest` when none is given) and SHALL fail the image build when a pinned version cannot be installed or the installed release differs from the pin. `latest` SHALL resolve when the image is built; a cached image keeps the release it was built with until `--rebuild`.

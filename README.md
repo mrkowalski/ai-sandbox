@@ -85,7 +85,7 @@ The first time `sbx` sees a project's `.sbx/config`, and whenever its content ch
 
 Each tool is one directory under `.devcontainer/tools/<name>/`, enabled as a unit by `tools`. A project's image contains only the tools its config enables; images are tagged `sbx-img:<content hash>` and shared by projects with the same tools. Bundles come only from this repo.
 
-Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `antigravity` (Google's Antigravity CLI, run as `agy`; versioned, but a pin installs only while it is the current release unless its `install-root.sh` has a `PINS` row for it; sign in with Google on first run; the Gemini API-key route needs `allow = generativelanguage.googleapis.com`), `opencode` (v1, `opencode-ai`), `opencode2` (v2, `@opencode/cli`, run as `opencode2`; cannot be enabled together with `opencode`, since both keep state at the same paths), `openspec` (the OpenSpec CLI, telemetry off, no hosts of its own), and `go` (Go pinned by `GO_VERSION` in its `install-root.sh`, plus gopls, for Claude Code's `gopls-lsp` plugin; no hosts of its own, so a project with dependencies adds `allow = proxy.golang.org` and `allow = sum.golang.org`; `GOTOOLCHAIN=local`).
+Shipped bundles: `claude`, `claude-opus-5-medium` (a wrapper; needs `claude`), `antigravity` (Google's Antigravity CLI, run as `agy`; versioned, but a pin installs only while it is the current release unless its `install-root.sh` has a `PINS` row for it; sign in with Google on first run; the Gemini API-key route needs `allow = generativelanguage.googleapis.com`), `opencode` (v1, `opencode-ai`), `opencode2` (v2, `@opencode/cli`, run as `opencode2`; cannot be enabled together with `opencode`, since both keep state at the same paths), `openspec` (the OpenSpec CLI, telemetry off, no hosts of its own), `go` (Go pinned by `GO_VERSION` in its `install-root.sh`, plus gopls, for Claude Code's `gopls-lsp` plugin; no hosts of its own, so a project with dependencies adds `allow = proxy.golang.org` and `allow = sum.golang.org`; `GOTOOLCHAIN=local`), and `tmux` (see [tmux sessions and transcripts](#tmux-sessions-and-transcripts); no hosts of its own).
 
 | File | Purpose |
 |---|---|
@@ -189,3 +189,28 @@ allow = github.com
 5. Remove allow = github.com again and run `sbx --up`. The plugin stays in the volume. Only claude plugin marketplace update needs GitHub again later.
 
 You can also run steps 3 and 4 from a `sbx claude` session or `sbx bash`. They write only to the claude volume, so the sandbox doesn't block them.
+
+## tmux sessions and transcripts
+
+With `tools = claude tmux` (any agent works), start a session and run the agent inside it:
+
+```bash
+sbx tmux                 # then, inside: claude
+sbx tmux attach          # back into a session after the terminal was closed
+```
+
+The session lives in the container, so closing the terminal detaches it and the agent keeps running until the container is stopped or recreated.
+
+The configuration is `.devcontainer/tools/tmux/tmux.conf`, baked as the first part of `/etc/tmux.conf`; editing it rebuilds the image on the next `sbx` run. The bundle's own `transcript.conf` follows it and sets `remain-on-exit on`, a `pane-died` hook, and `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` for processes in tmux (Claude Code's fullscreen renderer would otherwise keep the conversation out of the scrollback).
+
+When a pane's command exits (the shell you started `claude` from, or a command given to `tmux new`), its whole scrollback is saved as plain text in the folder `sbx` was started from:
+
+```
+<project>/.tmux-transcripts/<YYYYmmdd-HHMMSS>-<session>-<window>.<pane>-<pid>.txt
+```
+
+The directory holds a `.gitignore` of `*`, so transcripts stay out of `git status`. Caveats:
+
+- Only scrollback is saved: up to `history-limit` lines, and anything a program cleared from the history is gone.
+- A pane removed without its command exiting (`kill-pane`, `kill-session`, `kill-server`, a container stop or recreation) is not saved. Exit the shell instead.
+- The folder is in the workspace, so the agent can read and edit transcripts, including earlier sessions' output.
