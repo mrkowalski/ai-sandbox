@@ -1,0 +1,20 @@
+#!/bin/bash
+#
+# agy - the antigravity bundle's Antigravity CLI, from the baked binary. Before
+# each run it makes ~/.gemini/GEMINI.md, agy's global rules file, a copy of the
+# sandbox policy: the file lives in the per-project volume, so it cannot be
+# baked, and a stale or edited copy is replaced. agy has no pre-execution hook,
+# so the policy text is all the host-only guidance it gets.
+#
+# Invocation: agy [args...]   (agy acp for the ACP server)
+
+set -euo pipefail
+
+policy=/etc/sbx/sandbox-policy.md
+rules=/home/node/.gemini/GEMINI.md
+
+if ! cmp -s "$policy" "$rules"; then
+  install -m 0644 "$policy" "$rules"
+fi
+
+exec /usr/local/share/sbx/antigravity/antigravity "$@"

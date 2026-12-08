@@ -1,0 +1,17 @@
+# Antigravity CLI backend: sign-in licence discovery, model catalogue and model
+# calls. agy uses both; with daily-cloudcode-pa missing it exits 0 and prints
+# nothing.
+cloudcode-pa.googleapis.com
+daily-cloudcode-pa.googleapis.com
+
+# Google sign-in (the OAuth flow prints a URL to open on the host, and exchanges
+# and refreshes tokens here).
+accounts.google.com
+oauth2.googleapis.com
+www.googleapis.com
+
+# Caveat: the ipset holds IPs, and *.googleapis.com names share Google front-end
+# addresses, so allowing these opens most of googleapis.com in practice. Using
+# those APIs still needs a credential the sandbox only has after sign-in.
+# Not listed: telemetry (firebaselogging-pa, feedback-pa) and the auto-updater,
+# which is disabled.

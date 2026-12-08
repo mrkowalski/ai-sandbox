@@ -220,6 +220,20 @@ The base image SHALL NOT contain Go. The toolchain and gopls SHALL be available 
 - **WHEN** a module's `go.mod` requires a newer Go than the baked toolchain
 - **THEN** `go` fails naming the required version, and downloads and runs nothing
 
+### Requirement: Antigravity is an optional agent
+
+The base image SHALL NOT contain the Antigravity CLI. It SHALL be available only as the `antigravity` agent bundle, run as `agy` and served over ACP as `agy acp`. The binary SHALL be checked against a sha512 from Google's updater manifest or from a row the bundle carries, SHALL be read-only, and SHALL NOT update itself. Its state SHALL live in the bundle's `~/.gemini` volume, and every run SHALL first make the global rules file there a copy of the sandbox policy.
+
+#### Scenario: Pin on a release that is no longer current
+
+- **WHEN** a project sets `version = antigravity <release>` and that release is neither the manifest's current one nor listed in the bundle's `PINS`
+- **THEN** the image build fails naming the current release and the row to add, and nothing starts
+
+#### Scenario: Policy text
+
+- **WHEN** `agy` starts in a container where `~/.gemini/GEMINI.md` is missing or edited
+- **THEN** it is replaced with the sandbox policy before the agent runs
+
 ### Requirement: Bundles opt in to versions
 
 A bundle SHALL accept a version only when its `tool.conf` declares it. Its install scripts SHALL receive the selected version (`latest` when none is given) and SHALL fail the image build when a pinned version cannot be installed or the installed release differs from the pin. `latest` SHALL resolve when the image is built; a cached image keeps the release it was built with until `--rebuild`.
