@@ -1,0 +1,11 @@
+#!/bin/bash
+#
+# mitmdump - the mitmproxy bundle's mitmdump. Links the baked CA into ~/.mitmproxy
+# first (ca-link.sh), so it signs with the CA the system trusts.
+#
+# Invocation: mitmdump [args...]
+
+set -euo pipefail
+
+bash /usr/local/share/sbx/tools/mitmproxy/ca-link.sh
+exec /usr/local/share/sbx/mitmproxy/bin/mitmdump "$@"

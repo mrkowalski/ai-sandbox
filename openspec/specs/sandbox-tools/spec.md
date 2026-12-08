@@ -258,6 +258,25 @@ The base image SHALL NOT contain tmux. It SHALL be available only as the `tmux` 
 - **WHEN** the bundle's `verify.sh` checks the transcript hook
 - **THEN** it runs a private tmux server whose transcripts go to a scratch directory
 
+### Requirement: mitmproxy is an optional tool
+
+The base image SHALL NOT contain mitmproxy or trust any CA beyond the distribution's. mitmproxy, mitmdump and mitmweb SHALL be available only as the `mitmproxy` tool bundle. The image build SHALL generate a mitmproxy CA, bake it read-only, and add its certificate to the system trust store, failing the build if the store does not then verify it. mitmproxy's confdir, `~/.mitmproxy`, SHALL be a bundle volume whose CA files the bundle's commands link to the baked CA before every start. The bundle SHALL add no reachable host.
+
+#### Scenario: Not enabled
+
+- **WHEN** a project's resolved `tools` does not list `mitmproxy`
+- **THEN** `mitmdump` is not on `PATH` and the system trust store holds no mitmproxy CA
+
+#### Scenario: Intercepted TLS is trusted
+
+- **WHEN** a client that uses the system trust store connects through `mitmdump`
+- **THEN** it accepts the certificate mitmproxy presents
+
+#### Scenario: CA left in the volume by an earlier image
+
+- **WHEN** the image is rebuilt and `~/.mitmproxy` still holds the previous CA
+- **THEN** the next `mitmproxy`, `mitmdump` or `mitmweb` start replaces it with links to the new baked CA, and keeps the volume's other files
+
 ### Requirement: Bundles opt in to versions
 
 A bundle SHALL accept a version only when its `tool.conf` declares it. Its install scripts SHALL receive the selected version (`latest` when none is given) and SHALL fail the image build when a pinned version cannot be installed or the installed release differs from the pin. `latest` SHALL resolve when the image is built; a cached image keeps the release it was built with until `--rebuild`.
