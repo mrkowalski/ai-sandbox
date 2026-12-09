@@ -239,6 +239,25 @@ The base image SHALL NOT contain the Antigravity CLI. It SHALL be available only
 - **WHEN** `agy` starts in a container where `~/.gemini/GEMINI.md` is missing or edited
 - **THEN** it is replaced with the sandbox policy before the agent runs
 
+### Requirement: Codex is an optional agent
+
+The base image SHALL NOT contain the Codex CLI. It SHALL be available only as the `codex` agent bundle, run as `codex` and served over ACP as `codex-acp`, which SHALL run the bundle's `codex` binary and no copy of its own. The bundle SHALL be versioned by the npm release of `@openai/codex`; the ACP adapter SHALL stay at latest. Codex's managed requirements, baked read-only into `/etc/codex`, SHALL carry the sandbox policy as managed developer instructions and register the host-only guard as a managed `PreToolUse` hook with the `hooks` feature pinned on, so that no user or project config can remove either. Its baked system config SHALL default to no approval prompts, no Codex-provided sandbox, and no update checks. Its state SHALL live in the bundle's `~/.codex` volume.
+
+#### Scenario: Host-only command
+
+- **WHEN** Codex runs `git commit -m x`, directly or nested in a code-mode `exec` call
+- **THEN** the guard blocks it and the model reads the host-only explanation
+
+#### Scenario: User config disables hooks
+
+- **WHEN** `~/.codex/config.toml` sets `[features] hooks = false`
+- **THEN** the managed guard still runs
+
+#### Scenario: Pinned Codex over ACP
+
+- **WHEN** a project sets `version = codex <release>` and an editor starts `codex-acp`
+- **THEN** the adapter runs the pinned `codex`, and `verify.sh` reports `codex <release>` as matching its pin
+
 ### Requirement: tmux is an optional tool
 
 The base image SHALL NOT contain tmux. It SHALL be available only as the `tmux` tool bundle, which a config enables through `tools`, and SHALL run with UTF-8 forced. Its configuration SHALL be the bundle's `tmux.conf`, baked read-only into `/etc/tmux.conf` and followed by the bundle's transcript settings. The bundle SHALL add no reachable host.

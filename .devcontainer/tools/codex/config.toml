@@ -1,0 +1,18 @@
+# /etc/codex/config.toml - Codex's system config layer (lowest precedence; a
+# user's ~/.codex/config.toml overrides it). Baked by configure.sh.
+
+# No approval prompts, and no Codex sandbox: its bubblewrap/Landlock sandbox
+# needs user namespaces, which the container does not grant, so every
+# sandboxed command would fail. The container is the sandbox.
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+# The binary sits on the read-only rootfs; an update could not install, and a
+# release other than the baked one would defeat a `version` pin.
+check_for_update_on_startup = false
+
+[features]
+in_app_updates = false
+
+[analytics]
+enabled = false

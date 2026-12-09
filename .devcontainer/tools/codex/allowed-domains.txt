@@ -1,0 +1,13 @@
+# OpenAI API: model calls with an API key (`codex login --with-api-key`).
+api.openai.com
+
+# ChatGPT sign-in: auth.openai.com runs the login (`codex login --device-auth`;
+# the default browser flow redirects to a localhost port the host browser
+# cannot reach) and token refresh. With a ChatGPT plan, model calls go to
+# chatgpt.com/backend-api/codex.
+auth.openai.com
+chatgpt.com
+
+# Caveat: the ipset holds IPs, and these names sit behind Cloudflare, whose
+# addresses are shared with other sites. Allowing them opens whatever else
+# answers on those addresses.
