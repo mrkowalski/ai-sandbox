@@ -20,6 +20,7 @@ ARG PYTHON_VERSION=3.14
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
   less \
+  make \
   git \
   procps \
   sudo \
