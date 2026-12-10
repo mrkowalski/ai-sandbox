@@ -61,3 +61,4 @@
 - Fail loudly: missing config or discrepancy = clear error + exit.
 - Every new container capability gets a `verify.sh` assertion.
 - No emdash; use hyphens.
+- State decisions and requirements positively, in docs, comments and OpenSpec artifacts. Never phrase them as "X, not Y" or "X instead of Y"; put rejected alternatives on a separate "Alternatives:" line.
