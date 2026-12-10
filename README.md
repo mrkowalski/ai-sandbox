@@ -2,7 +2,7 @@
 
 ## What is it?
 
-A Docker dev container that restricts a coding agent (Claude Code, opencode, ...) to the current folder and a whitelist of hosts. It is headless; it contains no human-facing features. It makes cost the only risk of running an agent with permission prompts off, unless the project enables the [`docker` tool](#docker-uncontained), which gives that up.
+A Docker dev container that restricts a coding agent (Claude Code, opencode, ...) to the current folder and a whitelist of hosts.
 
 ### Whatever runs inside it:
 
