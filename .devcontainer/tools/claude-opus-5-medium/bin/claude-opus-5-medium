@@ -15,7 +15,7 @@
 set -euo pipefail
 
 command -v claude >/dev/null 2>&1 || {
-  printf 'claude-opus-5-medium: claude is not installed; enable the claude bundle too (tools = claude claude-opus-5-medium)\n' >&2
+  printf 'claude-opus-5-medium: claude is not installed; enable the claude or claude-byo bundle too (tools = claude claude-opus-5-medium)\n' >&2
   exit 127
 }
 
