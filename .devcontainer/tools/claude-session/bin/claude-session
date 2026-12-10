@@ -1,0 +1,344 @@
+#!/bin/bash
+#
+# claude-session - move a Claude Code session between sandboxes on different
+# machines as one archive file, keeping one continuous transcript.
+#
+# Invocation (from the host, in the project folder):
+#   sbx claude-session export                  list this workspace's sessions
+#   sbx claude-session export <id> [<file>]    write <id>.claude-session.tar.gz
+#   sbx claude-session import [--force] <file> install a session exported elsewhere
+#
+# Guarantees:
+#   - export never picks a session: without an id it lists the sessions (id,
+#     last modified, title) and exits 2, writing nothing;
+#   - an archive holds exactly <id>.jsonl and, when present, the <id>/ sidecar
+#     directory (subagent transcripts, tool results), as regular files and
+#     directories only; import rejects anything else before touching state;
+#   - import installs under this workspace's project directory, whatever path
+#     the session was recorded at, and leaves every byte of the transcript as
+#     exported, so a later import can compare copies exactly;
+#   - import asks at the terminal, and refuses without one, before installing a
+#     session recorded in a different folder, and before replacing a local
+#     copy that differs;
+#   - import replaces a local copy only when every local file is a byte prefix
+#     of its incoming counterpart (transcripts are append-only, so nothing
+#     local is lost); `--force` lifts that rule after backing the local copy up
+#     to <id>.jsonl.bak-<time> and <id>.bak-<time>/.
+#
+# Claude Code's on-disk layout is an external contract this script follows:
+# $CLAUDE_CONFIG_DIR/projects/<cwd with every non-alphanumeric byte as '-'>/
+# <id>.jsonl, entries with `cwd` (and `relocatedCwd` after a move), titles as
+# `custom-title`/`customTitle` and `ai-title`/`aiTitle` (last one wins), and
+# live sessions in $CLAUDE_CONFIG_DIR/sessions/<pid>.json.
+
+set -euo pipefail
+export LC_ALL=C
+
+PROG=claude-session
+ID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+SUFFIX=.claude-session.tar.gz
+
+# Scratch directories, removed on any exit; global because the trap runs after
+# the function that made them has returned.
+CLEANUP=()
+trap 'rm -rf ${CLEANUP+"${CLEANUP[@]}"}' EXIT
+
+die()  { printf '%s: %s\n' "$PROG" "$*" >&2; exit 1; }
+note() { printf '%s\n' "$*" >&2; }
+
+usage() {
+  cat >&2 <<EOF
+usage: $PROG export [<session-id> [<file>]]
+       $PROG import [--force] <file>
+
+export without an id lists this workspace's sessions and writes nothing.
+EOF
+  exit 2
+}
+
+CONFIG_DIR="${CLAUDE_CONFIG_DIR:-}"
+[ -n "$CONFIG_DIR" ] || die "CLAUDE_CONFIG_DIR is not set; enable the claude or claude-byo bundle too (tools = claude-byo claude-session)"
+WS="${SBX_WORKSPACE:-}"
+[ -n "$WS" ] || die "SBX_WORKSPACE is not set; run this through sbx in the project folder"
+WS="${WS%/}"
+
+ENC=$(printf '%s' "$WS" | sed 's/[^A-Za-z0-9]/-/g')
+# Claude Code shortens longer names with a hash this script does not reproduce.
+[ "${#ENC}" -le 200 ] || die "workspace path is longer than Claude Code's 200-character project directory name; not supported"
+PROJ="$CONFIG_DIR/projects/$ENC"
+
+mtime_of() { date -d "@$(stat -c %Y "$1")" '+%Y-%m-%d %H:%M:%S'; }
+
+# Lines in a file, counting an unterminated last line.
+lines_of() {
+  local n
+  n=$(wc -l < "$1")
+  if [ -s "$1" ] && [ "$(tail -c 1 "$1" | od -An -c | tr -d ' ')" != '\n' ]; then n=$((n + 1)); fi
+  printf '%s\n' "$n"
+}
+
+title_of() {
+  local id="$1" t
+  t=$(jq -Rrn '
+    reduce (inputs | fromjson? | select(type == "object")) as $e ({};
+      if $e.type == "custom-title" and ($e.customTitle | type) == "string" then .c = $e.customTitle
+      elif $e.type == "ai-title" and ($e.aiTitle | type) == "string" then .a = $e.aiTitle
+      else . end)
+    | .c // .a // ""' < "$PROJ/$id.jsonl" 2>/dev/null) || t=
+  if [ -z "$t" ] && [ -r "$PROJ/$id/custom-title.json" ]; then
+    t=$(jq -r '.customTitle // ""' "$PROJ/$id/custom-title.json" 2>/dev/null) || t=
+  fi
+  printf '%s\n' "${t//$'\n'/ }"
+}
+
+# The pid of a running claude that has session $1 open, if any.
+live_pid() {
+  local f pid sid
+  for f in "$CONFIG_DIR"/sessions/*.json; do
+    [ -f "$f" ] || continue
+    read -r pid sid < <(jq -r '"\(.pid // "") \(.sessionId // "")"' "$f" 2>/dev/null) || continue
+    if [ "$sid" = "$1" ] && [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+      printf '%s\n' "$pid"
+      return 0
+    fi
+  done
+  return 1
+}
+
+list_sessions() {
+  local f id found=0
+  if [ -d "$PROJ" ]; then
+    while IFS=$'\t' read -r _ f; do
+      id=$(basename "$f" .jsonl)
+      if [ "$found" -eq 0 ]; then
+        printf 'Sessions of %s (newest first):\n\n' "$WS"
+        printf '%-36s  %-19s  %s\n' ID 'LAST MODIFIED' TITLE
+      fi
+      found=1
+      printf '%-36s  %-19s  %s\n' "$id" "$(mtime_of "$f")" "$(title_of "$id")"
+    done < <(find "$PROJ" -maxdepth 1 -type f -name '*.jsonl' -printf '%T@\t%p\n' | sort -rn |
+               while IFS=$'\t' read -r t p; do
+                 [[ "$(basename "$p" .jsonl)" =~ $ID_RE ]] && printf '%s\t%s\n' "$t" "$p"
+               done)
+  fi
+  if [ "$found" -eq 0 ]; then
+    note "$PROG: this workspace ($WS) has no Claude Code sessions to export"
+  else
+    printf '\nExport one with: sbx %s export <id>\n' "$PROG"
+  fi
+}
+
+cmd_export() {
+  local id="${1:-}" out="${2:-}" pid tmp
+  local -a members
+  if [ -z "$id" ]; then list_sessions; exit 2; fi
+  [ "$#" -le 2 ] || usage
+  [[ "$id" =~ $ID_RE ]] || die "'$id' is not a session id; run '$PROG export' to list them"
+  [ -f "$PROJ/$id.jsonl" ] || die "no session $id in this workspace ($PROJ); run '$PROG export' to list them"
+
+  if [ -z "$out" ]; then out="$PWD/$id$SUFFIX"
+  elif [ -d "$out" ]; then out="${out%/}/$id$SUFFIX"; fi
+
+  members=("$id.jsonl")
+  if [ -d "$PROJ/$id" ]; then
+    if [ -n "$(find "$PROJ/$id" ! -type f ! -type d -print -quit)" ]; then
+      die "$PROJ/$id holds something other than files and directories; not exported"
+    fi
+    members+=("$id")
+  fi
+
+  if pid=$(live_pid "$id"); then
+    note "$PROG: WARNING: session $id is open in a running claude (pid $pid)."
+    note "  The export holds the transcript as of now. Exit that session and export again to carry everything."
+  fi
+
+  tmp=$(mktemp "$(dirname "$out")/.$(basename "$out").XXXXXX")
+  if ! tar -czf "$tmp" -C "$PROJ" --owner=0 --group=0 --numeric-owner -- "${members[@]}"; then
+    rm -f "$tmp"
+    die "could not write the archive"
+  fi
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$out"
+
+  printf 'Exported session %s to %s\n' "$id" "$out"
+  note "Move it out of the project folder, or add '*$SUFFIX' to .gitignore, so it is not committed."
+}
+
+# confirm <question> - a `y` at the terminal, or exit having changed nothing.
+confirm() {
+  local a
+  [ -t 0 ] || die "this needs confirmation at a terminal and stdin is not one; nothing was changed"
+  read -r -p "$1 [y/N] " a || a=
+  case "$a" in y|Y|yes|YES|Yes) return 0 ;; esac
+  die "not confirmed; nothing was changed"
+}
+
+# is_prefix <local> <incoming> - every byte of local starts incoming.
+is_prefix() {
+  local n
+  n=$(stat -c %s "$1")
+  [ "$(stat -c %s "$2")" -ge "$n" ] && cmp -s -n "$n" "$1" "$2"
+}
+
+# missing_lines <local> <incoming> - local lines that are not in the common
+# leading part of the two files.
+missing_lines() {
+  local out b common
+  out=$(cmp -- "$1" "$2" 2>&1) && { echo 0; return; }
+  # GNU cmp: "differ: char N, line L" or "EOF on F after byte N, line L".
+  b=$(grep -oE '(byte|char) [0-9]+' <<<"$out" | head -n 1 | tr -dc '0-9')
+  [ -n "$b" ] || { lines_of "$1"; return; }
+  if grep -q 'EOF' <<<"$out"; then common=$b; else common=$((b - 1)); fi
+  echo $(( $(lines_of "$1") - $(head -c "$common" "$1" | wc -l) ))
+}
+
+cmd_import() {
+  local force=0 file="" id="" name rest tmp inc loc state pid c ts stage
+  local -a names jsonls foreign=() diverged=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --force) force=1 ;;
+      -h|--help) usage ;;
+      -*) die "unknown option '$1'" ;;
+      *) [ -z "$file" ] || usage; file="$1" ;;
+    esac
+    shift
+  done
+  [ -n "$file" ] || usage
+  [ -f "$file" ] || die "no such file: $file"
+
+  # Archive shape, from the listing, before anything is extracted.
+  mapfile -t names < <(tar -tzf "$file" 2>/dev/null) || true
+  [ "${#names[@]}" -gt 0 ] || die "$file is not a session archive (not a readable tar.gz)"
+  jsonls=()
+  for name in "${names[@]}"; do
+    [[ "$name" =~ ^[^/]+\.jsonl$ ]] && jsonls+=("$name")
+  done
+  [ "${#jsonls[@]}" -eq 1 ] || die "$file is not a session archive: expected exactly one top-level transcript, found ${#jsonls[@]}"
+  id="${jsonls[0]%.jsonl}"
+  [[ "$id" =~ $ID_RE ]] || die "$file is not a session archive: '${jsonls[0]}' is not named by a session id"
+  for name in "${names[@]}"; do
+    case "$name" in
+      "$id.jsonl"|"$id"|"$id/") continue ;;
+      "$id/"*) rest="${name#"$id/"}"; rest="${rest%/}" ;;
+      *) die "$file is not a session archive: unexpected entry '$name'" ;;
+    esac
+    case "/$rest/" in
+      */../*|*/./*|*//*) die "$file is not a session archive: unsafe entry '$name'" ;;
+    esac
+  done
+  if tar -tvzf "$file" 2>/dev/null | cut -c1 | grep -qv '^[-d]$'; then
+    die "$file is not a session archive: it holds links or special files"
+  fi
+
+  tmp=$(mktemp -d)
+  CLEANUP+=("$tmp")
+  tar -xzf "$file" -C "$tmp" --no-same-owner --no-same-permissions || die "could not unpack $file"
+  [ -z "$(find "$tmp" -mindepth 1 ! -type f ! -type d -print -quit)" ] || die "$file unpacked to something other than files and directories"
+  inc="$tmp/$id.jsonl"
+  [ -f "$inc" ] || die "$file is not a session archive: $id.jsonl is not a file"
+
+  loc="$PROJ/$id.jsonl"
+  if pid=$(live_pid "$id"); then
+    die "session $id is open in a running claude here (pid $pid); exit it first, since it would keep writing to the copy being replaced"
+  fi
+
+  # Folders the session ran in, from every transcript in the archive.
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    [ "$c" = "$WS" ] || [[ "$c" == "$WS"/* ]] || foreign+=("$c")
+  done < <(find "$tmp" -type f -name '*.jsonl' -exec cat {} + |
+             jq -Rr 'fromjson? | select(type == "object") | (.cwd, .relocatedCwd) | strings' | sort -u)
+
+  # new | same | extends | diverged
+  if [ ! -e "$loc" ] && [ ! -e "$PROJ/$id" ]; then
+    state=new
+  elif [ -f "$loc" ] && cmp -s "$loc" "$inc" &&
+       { { [ ! -e "$PROJ/$id" ] && [ ! -e "$tmp/$id" ]; } || diff -rq "$PROJ/$id" "$tmp/$id" >/dev/null 2>&1; }; then
+    state=same
+  else
+    [ -f "$loc" ] && is_prefix "$loc" "$inc" || diverged+=("$id.jsonl: $( [ -f "$loc" ] && missing_lines "$loc" "$inc" || echo '?') local line(s) missing from the incoming copy")
+    if [ -d "$PROJ/$id" ]; then
+      while IFS= read -r -d '' c; do
+        rest="${c#"$PROJ/"}"
+        if [ ! -f "$tmp/$rest" ]; then diverged+=("$rest: missing from the incoming copy")
+        elif ! is_prefix "$c" "$tmp/$rest"; then diverged+=("$rest: local content missing from the incoming copy"); fi
+      done < <(find "$PROJ/$id" -type f -print0)
+    fi
+    if [ "${#diverged[@]}" -eq 0 ]; then state=extends; else state=diverged; fi
+  fi
+
+  if [ "$state" = diverged ] && [ "$force" -eq 0 ]; then
+    note "$PROG: the local copy of session $id has history the incoming one lacks:"
+    for c in "${diverged[@]}"; do note "  $c"; done
+    note "It was probably continued here after it was exported. Nothing was changed."
+    note "To replace it anyway (the local copy is backed up first): $PROG import --force $file"
+    exit 1
+  fi
+
+  if [ "${#foreign[@]}" -gt 0 ]; then
+    note ""
+    note "!!! WARNING: session $id ran in a different folder than this project !!!"
+    note ""
+    note "  Recorded in:"
+    for c in "${foreign[@]}"; do note "    $c"; done
+    note "  This project:"
+    note "    $WS"
+    note ""
+    note "  Absolute paths in the conversation history will not resolve here, so Claude"
+    note "  may try to read or edit files that do not exist. Keep the project at the same"
+    note "  absolute path (same username and folder) on every machine."
+    note ""
+    confirm "Import session $id into $WS anyway?"
+  fi
+
+  if [ "$state" = same ]; then
+    printf 'Session %s is already identical here; nothing changed.\n' "$id"
+    exit 0
+  fi
+
+  if [ "$state" != new ]; then
+    note "Session $id already exists in this workspace."
+    if [ -f "$loc" ]; then
+      note "  local:    $(lines_of "$loc") lines, last modified $(mtime_of "$loc")"
+    else
+      note "  local:    no transcript, only $PROJ/$id/"
+    fi
+    note "  incoming: $(lines_of "$inc") lines, last modified $(mtime_of "$inc")"
+    if [ "$state" = extends ]; then
+      note "  The incoming copy contains everything the local one has, and more."
+    else
+      note "  --force: the local copy differs and will be backed up, then replaced:"
+      for c in "${diverged[@]}"; do note "    $c"; done
+    fi
+    confirm "Replace the local copy of session $id?"
+  fi
+
+  mkdir -p "$PROJ"
+  chmod 0700 "$PROJ"
+  stage=$(mktemp -d "$PROJ/.import-$id.XXXXXX")
+  CLEANUP+=("$stage")
+  cp -a "$tmp/." "$stage/"
+  if [ "$state" = diverged ]; then
+    ts=$(date +%Y%m%dT%H%M%S)
+    [ -e "$loc" ] && mv "$loc" "$loc.bak-$ts"
+    [ -e "$PROJ/$id" ] && mv "$PROJ/$id" "$PROJ/$id.bak-$ts"
+    note "Backed up the local copy to $loc.bak-$ts$( [ -e "$PROJ/$id.bak-$ts" ] && printf ' and %s' "$PROJ/$id.bak-$ts/")"
+  elif [ -e "$PROJ/$id" ]; then
+    mv "$PROJ/$id" "$stage/.old-sidecar"
+  fi
+  [ -d "$stage/$id" ] && mv "$stage/$id" "$PROJ/$id"
+  mv -f "$stage/$id.jsonl" "$loc"
+
+  case "$state" in
+    new) printf 'Imported new session %s into %s\n' "$id" "$WS" ;;
+    *)   printf 'Updated session %s (%s lines now)\n' "$id" "$(lines_of "$loc")" ;;
+  esac
+  printf 'Continue it with: sbx claude --resume %s\n' "$id"
+}
+
+case "${1:-}" in
+  export) shift; cmd_export "$@" ;;
+  import) shift; cmd_import "$@" ;;
+  *) usage ;;
+esac
