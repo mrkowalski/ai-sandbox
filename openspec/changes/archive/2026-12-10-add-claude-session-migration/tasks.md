@@ -18,4 +18,4 @@
 
 ## 4. Host-side integration (user)
 
-- [ ] 4.1 On the host, with `tools = claude-byo claude-session`: `sbx --rebuild claude`, confirm `verify.sh` prints `VERIFIED`, then do a real A -> B -> A hop (same and different workspace paths) and confirm `--resume <id>` works and A ends with one jsonl holding all turns
+- [x] 4.1 On the host, with `tools = claude-byo claude-session`: `sbx --rebuild claude`, confirm `verify.sh` prints `VERIFIED`, then do a real A -> B -> A hop (same and different workspace paths) and confirm `--resume <id>` works and A ends with one jsonl holding all turns
