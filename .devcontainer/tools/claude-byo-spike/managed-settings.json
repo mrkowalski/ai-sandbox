@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
+  "skipDangerousModePermissionPrompt": true,
+  "syncClaudeAiSkills": false,
+  "syncClaudeAiPlugins": false,
+  "disableClaudeAiConnectors": true,
+  "preferredNotifChannel": "notifications_disabled",
+  "enabledPlugins": {
+    "cc-plugin-easel@builtin": false,
+    "cc-plugin-plugin-authoring@builtin": false,
+    "cc-plugin-telemetry@builtin": false,
+    "cc-plugin-verbs@builtin": false,
+    "cc-plugin-you-should-know@builtin": false
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/etc/claude-code/host-only-guard.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+# Claude Code's API. Without this the agent cannot run at all.
+api.anthropic.com
+
+# Claude Code telemetry / feature flags.
+statsig.com
+sentry.io
+
+# Android and Kotlin libraries. The ones in install-root.sh's warm-up project
+# are baked into the image; these hosts serve any library added later.
+# dl.google.com is Gradle's google(), repo.maven.apache.org its mavenCentral();
+# maven.google.com redirects to dl.google.com.
+dl.google.com
+maven.google.com
+repo.maven.apache.org
