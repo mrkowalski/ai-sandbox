@@ -8,9 +8,9 @@ Host checklist (1.1 and 1.2 are done; 1.3 needs redoing under its new wording)
        - [x] the model shows the sandbox policy loaded, when asked
        - [x] asking it to git commit shows the guard message
   2. 2.1
-     - Without the policy mount, the container stops and docker logs names the unreadable whitelist.
-     - With host-network unset, curl to a server on the Docker gateway is rejected; with host-network = on, it succeeds.
-     - allow = <public IPv4> makes that address reachable.
+     - [x] Without the policy mount, the container stops and docker logs names the unreadable whitelist.
+     - [x] With host-network unset, curl to a server on the Docker gateway is rejected; with host-network = on, it succeeds.
+     - [x] allow = <public IPv4> makes that address reachable.
   3. 3.3
      - [x] sbx alone prints usage and creates no container.
      - [x] sbx claude --resume resumes.
@@ -33,11 +33,10 @@ Host checklist (1.1 and 1.2 are done; 1.3 needs redoing under its new wording)
      - [x] touch .sbx/x inside the container fails.
      - [x] A temporary override that drops the read-only .sbx bind makes verify FAIL.
 7. 4.3
-     - allow = example.com makes it reachable; removing the line and running sbx --up blocks it again.
-     - deny = developers.cloudflare.com blocks that host.
-     - mount = <dir> is read-only and mount = <dir>:rw is writable (check with sbx curl … and sbx touch …).
+     - [x] allow = example.com makes it reachable; removing the line and running sbx --up blocks it again.
+     - [x] deny = developers.cloudflare.com blocks that host.
+     - [x] mount = <dir> is read-only and mount = <dir>:rw is writable (check with sbx curl … and sbx touch …).
 8. 5.1
      - [x] With no .sbx/ and the shipped defaults, sbx --up prints VERIFIED.
      - [x] With tools = claude, docker volume ls and docker ps show only sbx-* volumes and the sbx-* container for the project.
      - [x] After logging in once, Claude stays logged in across sbx --rebuild --up.
-     - Re-run openspec validate add-configurable-agents --strict; it passes here already.

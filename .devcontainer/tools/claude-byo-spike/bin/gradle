@@ -1,0 +1,10 @@
+#!/bin/bash
+#
+# gradle - the baked Gradle. A wrapper, because bundle binaries outside the npm
+# prefix are not on PATH. Projects need no gradlew.
+#
+# Invocation: gradle [args...], for example `gradle -p spike/android assembleDebug`
+
+set -euo pipefail
+
+exec /usr/local/share/sbx/claude-byo-spike/gradle/bin/gradle "$@"

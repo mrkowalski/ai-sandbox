@@ -99,7 +99,7 @@ What a bundle may grant is exactly its `tool.conf` keys, each validated on the h
 - ship a `bin/` script that shadows a base command (anything on `PATH` when the config phase starts, except the npm prefix's `bin`, so packages a bundle's `install-root.sh` adds count as base commands) or another selected bundle's script or binary - the build fails naming the script; a wrapper with the same name as the bundle's *own* `bin` entry is the allowed way to add default flags;
 - declare a start command.
 
-`claude-session` is the shared helper for every Claude Code bundle: one `type = tool` bundle (like `claude-opus-5-medium`) that works through `$CLAUDE_CONFIG_DIR`, so it adds nothing to `claude` or `claude-byo`. It grants nothing: it reads and writes only that bundle's volume and the workspace. Its `verify.sh` fails unless `claude` or `claude-byo` is installed, and round-trips a synthetic session through scratch config dirs, never `~/.claude`.
+`claude-session` is the shared helper for every Claude Code bundle: one `type = tool` bundle (like `claude-opus-5-medium`) that works through `$CLAUDE_CONFIG_DIR`, so it adds nothing to the bundle that brings Claude Code. It grants nothing: it reads and writes only that bundle's volume and the workspace. Its `verify.sh` fails unless `claude` is on `PATH` and `CLAUDE_CONFIG_DIR` is set, whatever the bundle is called, and round-trips a synthetic session through scratch config dirs, never `~/.claude`.
 
 ## 8. The host launcher: `bin/sbx`, `sbx-env.sh`, `sbx-acp.sh`
 

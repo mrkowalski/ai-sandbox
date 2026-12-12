@@ -17,12 +17,12 @@ set -uo pipefail
 . /usr/local/lib/sbx/verify-lib.sh
 
 CS_BIN=/usr/local/share/sbx/bin/claude-session
-TOOLS_LIST=/usr/local/share/sbx/tools.list
 
-if grep -qxE 'claude|claude-byo' "$TOOLS_LIST" 2>/dev/null; then
-  ok "claude-session: a Claude Code bundle is installed ($(grep -xE 'claude|claude-byo' "$TOOLS_LIST" | head -n 1))"
+# By capability, so any bundle that brings Claude Code passes, whatever its name.
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && command -v claude >/dev/null 2>&1; then
+  ok "claude-session: Claude Code is installed and keeps its state in $CLAUDE_CONFIG_DIR"
 else
-  bad "claude-session: neither the claude nor the claude-byo bundle is installed - enable one too (tools = claude-byo claude-session)"
+  bad "claude-session: no 'claude' on PATH or CLAUDE_CONFIG_DIR is not set - enable a Claude Code bundle too (tools = claude-byo claude-session)"
 fi
 
 if [ "$(command -v claude-session)" = "$CS_BIN" ] && [ ! -w "$CS_BIN" ] && [ ! -w "${CS_BIN%/*}" ]; then
