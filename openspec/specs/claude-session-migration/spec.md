@@ -8,7 +8,7 @@ Lets a user move a Claude Code session between sandboxes on different machines, 
 
 ### Requirement: A session exports to a single file without root
 
-With the `claude-session` bundle and a Claude Code bundle (`claude` or `claude-byo`) enabled, `sbx claude-session export <session-id> [<file>]` SHALL write one archive holding that session's transcript and its sidecar data, readable by the host user. The default file SHALL be `<session-id>.claude-session.tar.gz` in the current directory. It SHALL need no root and no knowledge of volume paths.
+With the `claude-session` bundle and the `claude` bundle enabled, `sbx claude-session export <session-id> [<file>]` SHALL write one archive holding that session's transcript and its sidecar data, readable by the host user. The default file SHALL be `<session-id>.claude-session.tar.gz` in the current directory. It SHALL need no root and no knowledge of volume paths.
 
 #### Scenario: Export by id
 
@@ -102,7 +102,7 @@ When this workspace already holds the session, import SHALL replace it only if t
 
 ### Requirement: Round trip is verified at start
 
-The `claude-session` bundle's start-time checks SHALL fail unless a Claude Code bundle is also installed, and SHALL export a synthetic session from a scratch config directory, import it into a second one, and fail unless the transcript arrives byte-identical and a diverged import is refused. The checks SHALL NOT touch the real `~/.claude`.
+The `claude-session` bundle's start-time checks SHALL fail unless the `claude` bundle is also installed, and SHALL export a synthetic session from a scratch config directory, import it into a second one, and fail unless the transcript arrives byte-identical and a diverged import is refused. The checks SHALL NOT touch the real `~/.claude`.
 
 #### Scenario: Helper broken in the image
 
@@ -112,4 +112,4 @@ The `claude-session` bundle's start-time checks SHALL fail unless a Claude Code 
 #### Scenario: Enabled without Claude Code
 
 - **WHEN** a project sets `tools = opencode claude-session`
-- **THEN** `verify.sh` reports a FAIL naming the missing `claude` or `claude-byo` bundle
+- **THEN** `verify.sh` reports a FAIL naming the missing `claude` bundle

@@ -41,12 +41,12 @@ Host checklist (1.1 and 1.2 are done; 1.3 needs redoing under its new wording)
      - [x] With tools = claude, docker volume ls and docker ps show only sbx-* volumes and the sbx-* container for the project.
      - [x] After logging in once, Claude stays logged in across sbx --rebuild --up.
 9. claude-base-and-project-env (4.1)
-     - [ ] Before switching a project from claude-byo to claude: sbx claude-session export <id> for each session to keep.
-     - [ ] env = FOO=1 in .sbx/config: the approval prompt lists "+ env: FOO=1"; sbx env | grep FOO and sbx-acp.sh claude (env) show it.
-     - [ ] Edit that value: the prompt appears again and the container is recreated; sbx claude --resume still lists the earlier session.
-     - [ ] Each of these aborts naming the line and its group: env = HOME=/tmp/h, env = NODE_OPTIONS=--require /x, env = GIT_DIR=/x, env = ANTHROPIC_API_KEY=x, env = CLAUDE_CODE_MANAGED_SETTINGS_PATH=/x, env = FOO=$(id).
-     - [ ] env = DISABLE_UPDATES=0 with tools = claude aborts naming the claude bundle.
-     - [ ] env = DO_NOT_TRACK=1 launches, then verify.sh reports FAIL for the survey variable and prints NOT VERIFIED.
-     - [ ] config-templates/claude-byo/.sbx/config in a scratch project: sbx claude starts with sonnet at medium effort, version 2.1.345, VERIFIED.
-     - [ ] config-templates/claude-with-android/.sbx/config in a scratch project: sbx --rebuild --up prints VERIFIED; sbx gradle --version works; sbx-android-* volumes exist.
-     - [ ] tools = claude claude-session: verify passes; export and import round-trip a session.
+     - [x] Before switching a project from claude-byo to claude: sbx claude-session export <id> for each session to keep.
+     - [x] env = FOO=1 in .sbx/config: the approval prompt lists "+ env: FOO=1"; sbx env | grep FOO and sbx-acp.sh claude (env) show it.
+     - [x] Edit that value: the prompt appears again and the container is recreated; sbx claude --resume still lists the earlier session.
+     - [x] Each of these aborts naming the line and its group: env = HOME=/tmp/h, env = NODE_OPTIONS=--require /x, env = GIT_DIR=/x, env = ANTHROPIC_API_KEY=x, env = CLAUDE_CODE_MANAGED_SETTINGS_PATH=/x, env = FOO=$(id).
+     - [x] env = DISABLE_UPDATES=0 with tools = claude aborts naming the claude bundle.
+     - [x] env = DO_NOT_TRACK=1 launches, then verify.sh reports FAIL for the survey variable and prints NOT VERIFIED.
+     - [x] config-templates/claude-byo/.sbx/config in a scratch project: sbx claude starts with sonnet at medium effort, version 2.1.345, VERIFIED.
+     - [x] config-templates/claude-with-android/.sbx/config in a scratch project: sbx --rebuild --up prints VERIFIED; sbx gradle --version works; sbx-android-* volumes exist.
+     - [x] tools = claude claude-session: verify passes; export and import round-trip a session.
