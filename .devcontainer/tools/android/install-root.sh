@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# install-root.sh (claude-byo-spike) - the Android build tools for the
+# install-root.sh (android) - the Android build tools for the
 # audio-anki spike. Runs as root at image build (install phase), from the
 # bundle directory. Claude Code itself is installed by install.sh.
 #
@@ -16,7 +16,7 @@
 #   - the Vosk model is one that accepts a grammar at run time. Its publisher
 #     offers no checksum to check it against.
 #
-# Layout, under /usr/local/share/sbx/claude-byo-spike:
+# Layout, under /usr/local/share/sbx/android:
 #   gradle/            Gradle; gradle.properties there holds build defaults
 #   android-sdk/       ANDROID_HOME
 #   gradle-ro-cache/   GRADLE_RO_DEP_CACHE
@@ -36,13 +36,13 @@ VOSK_VERSION=0.3.75
 JNA_VERSION=5.18.1
 VOSK_MODEL=vosk-model-small-en-us-0.15
 
-DIR=/usr/local/share/sbx/claude-byo-spike
+DIR=/usr/local/share/sbx/android
 SDK="$DIR/android-sdk"
 RO_CACHE="$DIR/gradle-ro-cache"
 SDK_REPO=https://dl.google.com/android/repository
 
-die()  { printf 'install-root.sh (claude-byo-spike): %s\n' "$*" >&2; exit 1; }
-step() { printf 'install-root.sh (claude-byo-spike): %s\n' "$*"; }
+die()  { printf 'install-root.sh (android): %s\n' "$*" >&2; exit 1; }
+step() { printf 'install-root.sh (android): %s\n' "$*"; }
 
 arch="$(dpkg --print-architecture)"
 [ "$arch" = amd64 ] || die "unsupported architecture '$arch': Google ships the Linux build tools for x86_64 only"

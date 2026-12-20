@@ -1,2 +1,3 @@
-tools = claude openspec
-allow = github.com
+tools = claude openspec claude-session
+env = ANTHROPIC_MODEL=claude-opus-5-5
+env = CLAUDE_CODE_EFFORT_LEVEL=high

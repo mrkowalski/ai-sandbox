@@ -18,11 +18,11 @@ set -uo pipefail
 
 CS_BIN=/usr/local/share/sbx/bin/claude-session
 
-# By capability, so any bundle that brings Claude Code passes, whatever its name.
+# By capability: `claude` on PATH and CLAUDE_CONFIG_DIR set, which the `claude` bundle provides.
 if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && command -v claude >/dev/null 2>&1; then
   ok "claude-session: Claude Code is installed and keeps its state in $CLAUDE_CONFIG_DIR"
 else
-  bad "claude-session: no 'claude' on PATH or CLAUDE_CONFIG_DIR is not set - enable a Claude Code bundle too (tools = claude-byo claude-session)"
+  bad "claude-session: no 'claude' on PATH or CLAUDE_CONFIG_DIR is not set - enable the claude bundle too (tools = claude claude-session)"
 fi
 
 if [ "$(command -v claude-session)" = "$CS_BIN" ] && [ ! -w "$CS_BIN" ] && [ ! -w "${CS_BIN%/*}" ]; then

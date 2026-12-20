@@ -57,7 +57,7 @@ EOF
 }
 
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-}"
-[ -n "$CONFIG_DIR" ] || die "CLAUDE_CONFIG_DIR is not set; enable the claude or claude-byo bundle too (tools = claude-byo claude-session)"
+[ -n "$CONFIG_DIR" ] || die "CLAUDE_CONFIG_DIR is not set; enable the claude bundle too (tools = claude claude-session)"
 WS="${SBX_WORKSPACE:-}"
 [ -n "$WS" ] || die "SBX_WORKSPACE is not set; run this through sbx in the project folder"
 WS="${WS%/}"

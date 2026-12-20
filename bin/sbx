@@ -186,7 +186,7 @@ CFG=$(jq \
     --arg image "$IMAGE" \
     --argjson mounts "$(json_array "${mounts[@]}")" \
     --argjson runargs "$(json_array "${runargs[@]}")" \
-    --argjson env "$(json_array "${SBX_TOOL_ENV[@]}" \
+    --argjson env "$(json_array "${SBX_TOOL_ENV[@]}" "${SBX_PROJECT_ENV[@]}" \
                      | jq '[.[] | capture("^(?<k>[^=]+)=(?<v>.*)$") | {(.k): .v}] | add // {}')" \
     'del(.build) | .image = $image
      | .runArgs += $runargs
