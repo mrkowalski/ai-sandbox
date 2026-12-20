@@ -1,4 +1,4 @@
-# sbx - headless coding-agent sandbox
+# SBX - sandbox and gitops for coding agents
 
 ## What is it?
 
