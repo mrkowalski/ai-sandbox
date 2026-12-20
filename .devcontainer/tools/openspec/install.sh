@@ -1,7 +1,6 @@
 #!/bin/bash
 #
-# install.sh (openspec) - OpenSpec, into the npm prefix. Runs as node at image
-# build.
+# install.sh (openspec) - OpenSpec, into the npm prefix. Runs as node at image build.
 
 set -euo pipefail
 
