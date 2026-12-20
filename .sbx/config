@@ -1,2 +1,2 @@
-tools = claude openspec
-allow = github.com
+tools = claude-byo openspec claude-session
+version = claude-byo 2.1.345
