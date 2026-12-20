@@ -19,10 +19,10 @@
 #     accepted only as `host-socket = docker` in the `docker` bundle; the
 #     approval prompt flags a config that enables it as NOT CONTAINED.
 #
-# Config keys: tools, allow, deny, host-network, mount, version. Only settings
-# that widen the sandbox are configurable, plus `version`, which picks the
-# release of an enabled tool and grants nothing; there is no key for a
-# restriction.
+# Config keys: tools, allow, deny, host-network, mount, version, env. Only
+# settings that widen the sandbox are configurable, plus `version`, which picks
+# the release of an enabled tool, and `env`, which sets container environment;
+# neither grants reach by itself. There is no key for a restriction.
 
 SBX_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 SBX_DEVCONTAINER="$SBX_ROOT/.devcontainer"
@@ -218,6 +218,40 @@ _sbx_check_entry() {
     return 1
 }
 
+# Config `env` keys the launcher rejects: variables that move state, load code
+# into the enforcement path (bash, node, the dynamic loader, openssl), change
+# TLS trust, steer git or Docker, carry a credential, or relocate Claude Code's
+# managed settings. Pairs of <reason> and an anchored ERE; a project line for a
+# key an enabled tool sets is rejected separately, in sbx_resolve.
+_SBX_ENV_BLOCKED=(
+    "sandbox identity and paths"
+    'PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|DEVCONTAINER|BROWSER|HOST_ONLY_GUARD_BYPASS|SBX_.*|SUDO_.*'
+    "state locations (history and caches)"
+    'XDG_.*|CLAUDE_CONFIG_DIR|ANTHROPIC_CONFIG_DIR|CLAUDE_SECURESTORAGE_CONFIG_DIR|NPM_CONFIG_(PREFIX|CACHE|USERCONFIG|GLOBALCONFIG)|UV_(CACHE_DIR|PYTHON_INSTALL_DIR|PYTHON_BIN_DIR|PYTHON_DOWNLOADS|PYTHON_PREFERENCE|TOOL_DIR|TOOL_BIN_DIR)'
+    "code loaded into the enforcement path"
+    'LD_.*|GCONV_PATH|LOCPATH|NLSPATH|BASH_ENV|ENV|PROMPT_COMMAND|PS4|SHELLOPTS|BASHOPTS|IFS|CDPATH|GLOBIGNORE|NODE_OPTIONS|NODE_PATH|OPENSSL_(CONF|MODULES|ENGINES)'
+    "TLS trust and verification"
+    'NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|UV_INSECURE_HOST'
+    "git (read-only .git and the host-only contract)"
+    'GIT_.*'
+    "Docker access and credentials (credentials do not belong in config)"
+    'DOCKER_.*|SSH_AUTH_SOCK|SSH_ASKPASS|AWS_.*|.*_(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS)'
+    "Claude Code settings, plugin, hook and permission control"
+    'CLAUDE_CODE_(MANAGED_SETTINGS_PATH|HOST_.*|PLUGIN_(DIRS|SEED_DIR|CACHE_DIR)|LAUNCH_FOLDER_PLUGINS_TRUSTED|REMOTE_MCP_CONFIG|EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS|AGENT_PROXY_.*|POLICY_HELPER_.*)|CLAUDE_HOOK_GATE_.*'
+)
+
+# _sbx_env_blocked <key> - 0 if <key> is blocked, with the reason in _SBX_WHY.
+_sbx_env_blocked() {
+    local i
+    _SBX_WHY=""
+    for ((i = 0; i < ${#_SBX_ENV_BLOCKED[@]}; i += 2)); do
+        if [[ "$1" =~ ^(${_SBX_ENV_BLOCKED[i+1]})$ ]]; then
+            _SBX_WHY="${_SBX_ENV_BLOCKED[i]}"; return 0
+        fi
+    done
+    return 1
+}
+
 # sbx_in <needle> <item>... - <needle> is one of the items. A loop, because
 # under pipefail `printf | grep -q` can SIGPIPE printf when grep exits early
 # and turn a match into a failure.
@@ -310,7 +344,7 @@ sbx_available_tools() {
 
 _sbx_reset_tools() {
     declare -gA SBX_TOOL_TYPE=() SBX_TOOL_ACP=() SBX_TOOL_BINS=() SBX_TOOL_PROBE=()
-    declare -gA SBX_TOOL_VERSIONED=()
+    declare -gA SBX_TOOL_VERSIONED=() SBX_TOOL_ENV_OWNER=()
     SBX_HOST_SOCKET="" SBX_TOOL_VOLUMES=() SBX_TOOL_TMPFS=() SBX_TOOL_ENV=() SBX_TOOL_DOMAINS=()
 }
 
@@ -360,7 +394,7 @@ _sbx_load_tool() {
                 if ! [[ "$v" =~ ^[A-Z_][A-Z0-9_]*= ]]; then _sbx_err "$conf" "$n" "env must be KEY=VALUE"
                 elif [[ "${v%%=*}" =~ ^(PATH|SBX_.*|LD_.*)$ ]]; then _sbx_err "$conf" "$n" "env may not set ${v%%=*}"
                 elif [[ "${v#*=}" == *'$'* ]]; then _sbx_err "$conf" "$n" "env value may not contain '\$'"
-                else SBX_TOOL_ENV+=("$v"); fi ;;
+                else SBX_TOOL_ENV+=("$v") SBX_TOOL_ENV_OWNER[${v%%=*}]="$t"; fi ;;
             probe)
                 if [ -n "${SBX_TOOL_PROBE[$t]:-}" ]; then _sbx_err "$conf" "$n" "probe given twice"
                 elif ! [[ "$v" =~ ^https://[a-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/?=\&%-]*)?$ ]]; then _sbx_err "$conf" "$n" "probe must be an https:// URL"
@@ -427,6 +461,8 @@ _sbx_load_tool() {
 #   SBX_DEFAULT_VERSIONS  tool -> version, the defaults file's own pins
 #   SBX_HOST_SOCKET     enabled tools that declare `host-socket` (space-
 #                       separated; empty unless the sandbox is uncontained)
+#   SBX_PROJECT_ENV     "KEY=VALUE" from the config files' `env` lines, sorted
+#                       by key; a project line replaces the defaults' line
 #   SBX_TOOL_*          per-tool declarations of the enabled tools
 #
 # Returns 1 after printing every error, each naming its file and line.
@@ -435,12 +471,14 @@ sbx_resolve() {
     local -a files=() avail=() req_tools=() allow=() deny=() deny_origin=() mounts=()
     local tools_value="" tools_origin="" hn_value=""
     local -A ver_value=() ver_origin=() ver_seen=()
+    local -A env_value=() env_origin=() env_seen=()
+    local k ev
 
     if [ "${1:-}" = "--defaults-only" ]; then defaults_only=1; shift; fi
     ws="$1"
     _SBX_ERRORS=0
     SBX_TOOLS=() SBX_WHITELIST=() SBX_HOST_NETWORK=0 SBX_MOUNTS=() SBX_PROJECT_CONFIG=""
-    SBX_TOOL_VERSIONS=()
+    SBX_TOOL_VERSIONS=() SBX_PROJECT_ENV=()
     declare -gA SBX_DEFAULT_VERSIONS=()
     _sbx_reset_tools
 
@@ -453,8 +491,8 @@ sbx_resolve() {
     fi
 
     for file in "${files[@]}"; do
-        _sbx_parse "$file" tools allow deny host-network mount version
-        tools_seen=0 hn_seen=0 ver_seen=()
+        _sbx_parse "$file" tools allow deny host-network mount version env
+        tools_seen=0 hn_seen=0 ver_seen=() env_seen=()
         for i in "${!P_KEY[@]}"; do
             n="${P_LINE[$i]}" key="${P_KEY[$i]}" v="${P_VAL[$i]}"
             case "$key" in
@@ -484,6 +522,18 @@ sbx_resolve() {
                     # Per tool, the project's line replaces the defaults' line.
                     ver_seen[$t]=1 ver_value[$t]="${BASH_REMATCH[2]}" ver_origin[$t]="$file:$n"
                     if [ "$file" = "$SBX_DEFAULTS" ]; then SBX_DEFAULT_VERSIONS[$t]="${BASH_REMATCH[2]}"; fi ;;
+                env)
+                    if ! [[ "$v" =~ ^([A-Z_][A-Z0-9_]*)=(.*)$ ]]; then
+                        _sbx_err "$file" "$n" "env must be KEY=VALUE, the key matching [A-Z_][A-Z0-9_]*"; continue
+                    fi
+                    k="${BASH_REMATCH[1]}" ev="${BASH_REMATCH[2]}"
+                    if [ -n "${env_seen[$k]:-}" ]; then _sbx_err "$file" "$n" "env $k given twice"; continue; fi
+                    if _sbx_env_blocked "$k"; then _sbx_err "$file" "$n" "env may not set $k: $_SBX_WHY"; continue; fi
+                    if [[ "$ev" == *[\$\`\"]* ]]; then
+                        _sbx_err "$file" "$n" "env value may not contain '\$', a backtick or a double quote"; continue
+                    fi
+                    # Per key, the project's line replaces the defaults' line.
+                    env_seen[$k]=1 env_value[$k]="$ev" env_origin[$k]="$file:$n" ;;
             esac
         done
     done
@@ -524,6 +574,19 @@ sbx_resolve() {
             if [ -n "${SBX_TOOL_VERSIONED[$t]:-}" ]; then SBX_TOOL_VERSIONS+=("$t=${ver_value[$t]:-latest}"); fi
         done
     fi
+
+    # Env: a key an enabled tool sets belongs to that bundle.
+    if [ "$_SBX_ERRORS" -eq 0 ]; then
+        for k in "${!env_value[@]}"; do
+            if [ -n "${SBX_TOOL_ENV_OWNER[$k]:-}" ]; then
+                _sbx_err "${env_origin[$k]%:*}" "${env_origin[$k]##*:}" \
+                    "env $k is also set by enabled tool '${SBX_TOOL_ENV_OWNER[$k]}'"
+            fi
+        done
+    fi
+    while IFS= read -r k; do
+        [ -n "$k" ] && SBX_PROJECT_ENV+=("$k=${env_value[$k]}")
+    done < <(printf '%s\n' "${!env_value[@]}" | LC_ALL=C sort)
 
     # Whitelist: defaults and project allows plus the tools' entries, minus
     # denies. A deny may not remove what an enabled tool requires.
@@ -574,6 +637,7 @@ sbx_dump() {
     for x in "${SBX_TOOL_VOLUMES[@]}"; do printf 'volume: %s\n' "$x"; done
     for x in "${SBX_TOOL_TMPFS[@]}"; do printf 'tmpfs: %s\n' "$x"; done
     for x in "${SBX_TOOL_ENV[@]}"; do printf 'env: %s\n' "$x"; done
+    for x in "${SBX_PROJECT_ENV[@]}"; do printf 'project-env: %s\n' "$x"; done
     for x in "${SBX_TOOL_VERSIONS[@]}"; do printf 'version: %s|%s\n' "${x%%=*}" "${x#*=}"; done
     for x in "${SBX_TOOLS[@]}"; do
         [ -n "${SBX_TOOL_ACP[$x]:-}" ] && printf 'acp: %s|%s\n' "$x" "${SBX_TOOL_ACP[$x]}"
@@ -591,8 +655,8 @@ sbx_dump() {
 # stdin and stderr it never prompts: piped input cannot approve a config.
 sbx_approve() {
     local ws="$1" cfg="$1/.sbx/config" slug state hash ans x
-    local -a def_tools def_wl def_mounts cur_tools cur_wl cur_mounts cur_ver
-    local def_hn cur_hn cur_hs dv ver_diff=0
+    local -a def_tools def_wl def_mounts cur_tools cur_wl cur_mounts cur_ver cur_env def_env
+    local def_hn cur_hn cur_hs dv ver_diff=0 env_diff=0 y
 
     [ -e "$cfg" ] || return 0
     slug=$(sbx_slug "$ws") || return 1
@@ -605,12 +669,13 @@ sbx_approve() {
 
     cur_tools=("${SBX_TOOLS[@]}") cur_wl=("${SBX_WHITELIST[@]}")
     cur_mounts=("${SBX_MOUNTS[@]}") cur_hn="$SBX_HOST_NETWORK" cur_ver=("${SBX_TOOL_VERSIONS[@]}")
-    cur_hs="$SBX_HOST_SOCKET"
+    cur_hs="$SBX_HOST_SOCKET" cur_env=("${SBX_PROJECT_ENV[@]}")
     if ! sbx_resolve --defaults-only "$ws"; then
         printf 'sbx: the defaults do not resolve on their own\n' >&2
         return 1
     fi
     def_tools=("${SBX_TOOLS[@]}") def_wl=("${SBX_WHITELIST[@]}") def_hn="$SBX_HOST_NETWORK"
+    def_env=("${SBX_PROJECT_ENV[@]}")
     sbx_resolve "$ws" || return 1
 
     {
@@ -642,8 +707,18 @@ sbx_approve() {
             printf '  + mount:       %s (%s)\n' "${x%|*}" \
                 "$([ "${x##*|}" = rw ] && echo READ-WRITE || echo read-only)"
         done
+        # Names and values both, since a value can carry a base URL or a proxy.
+        for x in "${cur_env[@]}"; do
+            if sbx_in "$x" "${def_env[@]}"; then continue; fi
+            env_diff=1
+            dv=""
+            for y in "${def_env[@]}"; do [ "${y%%=*}" = "${x%%=*}" ] && dv="${y#*=}"; done
+            if [ -n "$dv" ]; then printf '  + env:         %s   (defaults: %s)\n' "$x" "${x%%=*}=$dv"
+            else printf '  + env:         %s\n' "$x"; fi
+        done
         if [ "${cur_tools[*]}" = "${def_tools[*]}" ] && [ "$cur_hn" = "$def_hn" ] &&
-           [ "${cur_wl[*]}" = "${def_wl[*]}" ] && [ "${#cur_mounts[@]}" -eq 0 ] && [ "$ver_diff" -eq 0 ]; then
+           [ "${cur_wl[*]}" = "${def_wl[*]}" ] && [ "${#cur_mounts[@]}" -eq 0 ] &&
+           [ "$ver_diff" -eq 0 ] && [ "$env_diff" -eq 0 ]; then
             printf '  (nothing: it resolves to the defaults)\n'
         fi
         if [ -n "$cur_hs" ]; then

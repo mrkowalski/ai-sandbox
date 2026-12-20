@@ -5,7 +5,8 @@
 # the host-only guard hook, bypass permissions without a prompt, disable
 # claude.ai skill and plugin sync and claude.ai connectors, and that the
 # sandbox policy is the managed CLAUDE.md, and that the installed release is
-# the one a `version` pin asked for;
+# the one a `version` pin asked for, and that none of the variables that
+# suppress the feedback survey is set (container env or any settings `env`);
 # then drives the hook with a blocked and an allowed command.
 #
 # No `set -e`: every check runs and reports, whatever an earlier one found.
@@ -58,6 +59,33 @@ for cmd in 'git commit -m x' 'git status'; do
   else
     bad "claude: hook adapter exited $rc for '$cmd', expected $want"
     [ -n "$out" ] && info "$(head -n 1 <<<"$out")"
+  fi
+done
+
+# Any of these, set to any value, suppresses Claude Code's feedback survey.
+# Claude Code also applies a settings file's `env`, so the managed, user
+# (config volume) and project settings are checked as well as the process env.
+SURVEY_OFF_VARS=(CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY DISABLE_TELEMETRY DO_NOT_TRACK
+                 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC)
+survey_files=("$CC_SETTINGS" "${CLAUDE_CONFIG_DIR:-/home/node/.claude}/settings.json")
+if [ -n "${SBX_WORKSPACE:-}" ]; then
+  survey_files+=("$SBX_WORKSPACE/.claude/settings.json" "$SBX_WORKSPACE/.claude/settings.local.json")
+fi
+for k in "${SURVEY_OFF_VARS[@]}"; do
+  where=()
+  [ -n "${!k+x}" ] && where+=("container env")
+  for f in "${survey_files[@]}"; do
+    [ -r "$f" ] || continue
+    if ! jq -e . "$f" >/dev/null 2>&1; then
+      where+=("$f (not valid JSON, cannot tell)")
+    elif jq -e --arg k "$k" '.env // {} | has($k)' "$f" >/dev/null 2>&1; then
+      where+=("$f")
+    fi
+  done
+  if [ "${#where[@]}" -eq 0 ]; then
+    ok "claude: $k is not set"
+  else
+    bad "claude: $k is set (in: $(IFS=,; echo "${where[*]}")) - the feedback survey would not appear"
   fi
 done
 

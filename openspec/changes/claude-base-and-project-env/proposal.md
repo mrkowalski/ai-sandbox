@@ -24,4 +24,4 @@
 
 ## Impact
 
-`.devcontainer/tools/{claude,claude-byo,claude-byo-spike}`, new `tools/android`, `sbx-env.sh`, `bin/sbx`, `host-checklist.txt`, `.devcontainer/CLAUDE.md`, README, `.sbx/config` of this repo.
+`.devcontainer/tools/{claude,claude-byo,claude-byo-spike}`, new `tools/android`, `sbx-env.sh`, `bin/sbx`, `host-checklist.txt`, `.devcontainer/CLAUDE.md`, README, `.sbx/config` of this repo, `config-templates/`.

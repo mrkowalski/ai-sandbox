@@ -34,6 +34,41 @@ Observed: `claude-byo` differs from `claude` only by five `env` lines, a survey-
 - [Deleting `claude-byo` removes the "cannot be enabled together" pair] → intended; only `opencode`/`opencode2` keep that restriction.
 - [Secret-name filter is a heuristic] → it catches the common mistake; the guarantee itself is that the sandbox mounts no credential stores.
 
+## Blocked env keys
+
+A key is blocked when changing it can relocate state, put code into the enforcement path (bash, node, the dynamic loader, openssl; the guard, matcher and entrypoint are bash scripts and `claude` is node), weaken TLS, steer git or Docker, or carry a credential. The list lives in `sbx-env.sh` as data, grouped by these reasons, one anchored bash ERE per group matched with `[[ $key =~ ^(...)$ ]]` (the form `tool.conf` env validation uses today), so `GIT_.*`, `XDG_.*` and `.*_(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS)` are single entries and the table's `*` stands for `.*`; a key an enabled tool sets is also rejected (decision 3); the image's own state and path variables are in the list.
+
+| Group | Keys |
+|---|---|
+| Sandbox identity and paths | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `DEVCONTAINER`, `BROWSER`, `HOST_ONLY_GUARD_BYPASS`, `SBX_*`, `SUDO_*` |
+| State locations (history, caches) | `XDG_*`, `CLAUDE_CONFIG_DIR`, `NPM_CONFIG_PREFIX`, `NPM_CONFIG_CACHE`, `NPM_CONFIG_USERCONFIG`, `NPM_CONFIG_GLOBALCONFIG`, `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `UV_PYTHON_BIN_DIR`, `UV_PYTHON_DOWNLOADS`, `UV_PYTHON_PREFERENCE`, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` |
+| Code loaded into the enforcement path | `LD_*`, `GCONV_PATH`, `LOCPATH`, `NLSPATH`, `BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `PS4`, `SHELLOPTS`, `BASHOPTS`, `IFS`, `CDPATH`, `GLOBIGNORE`, `NODE_OPTIONS`, `NODE_PATH`, `OPENSSL_CONF`, `OPENSSL_MODULES`, `OPENSSL_ENGINES` |
+| TLS trust and verification | `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `UV_INSECURE_HOST` |
+| Git (read-only `.git`, host-only contract) | `GIT_*` |
+| Docker and credentials | `DOCKER_*`, `SSH_AUTH_SOCK`, `SSH_ASKPASS`, `AWS_*`, and any key ending `_KEY`, `_TOKEN`, `_SECRET`, `_PASSWORD`, `_CREDENTIALS` |
+| Claude Code settings, plugin, hook and permission control | `CLAUDE_CODE_MANAGED_SETTINGS_PATH`, `CLAUDE_CODE_HOST_*`, `CLAUDE_CODE_PLUGIN_DIRS`, `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CODE_LAUNCH_FOLDER_PLUGINS_TRUSTED`, `CLAUDE_CODE_REMOTE_MCP_CONFIG`, `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS`, `CLAUDE_CODE_AGENT_PROXY_*`, `CLAUDE_CODE_POLICY_HELPER_*`, `CLAUDE_HOOK_GATE_*`, plus `ANTHROPIC_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` in the state row |
+
+Rationale for the less obvious rows: `NODE_OPTIONS=--require <workspace file>` runs agent-writable code inside every node process, `claude` included, which could switch off the hook on the next start; `BASH_ENV`, `ENV` and `PS4` run code in every bash script, the guard among them; `TMPDIR` points at a `noexec` tmpfs and breaks exec-capable caches; `GIT_*` covers `GIT_DIR`, `GIT_CONFIG_*` (hooks and `core.fsmonitor` run commands) and `GIT_EXEC_PATH`; `DOCKER_*` keeps the uncontained state tied to the approved `docker` bundle; `NODE_EXTRA_CA_CERTS` and friends belong to a bundle (`mitmproxy` declares its own in `tool.conf`).
+
+Left allowed, and listed at approval like every `env` line: model and Claude Code feature switches, `NODE_ENV`, `HTTP(S)_PROXY`, `ANTHROPIC_BASE_URL`, `PYTHON*`, `JAVA_TOOL_OPTIONS`. These reach only hosts in `allow` or run in processes outside the enforcement path. Exported bash functions (`BASH_FUNC_*%%`) cannot be written, since the key pattern excludes `%`.
+
+The Claude Code rows come from the variable names in the installed binary, so they are names that exist today; a later release can add more, and the list is edited in one place.
+
+## History impact
+
+Session history lives in each tool's config volume, `sbx-<tool>-config-<slug>-<devcontainerId>`, and survives container recreation. The name depends on the bundle name, the project slug (workspace path) and the generated config's location; it does not depend on `env`.
+
+| Change | History |
+|---|---|
+| Add, edit or remove a project `env` line | kept: only the container is recreated, the volume is reattached |
+| Change `version`, `allow`, `mount`, other tools | kept |
+| `sbx --rebuild` | kept |
+| `claude-byo` becomes `claude` (this change) | **lost from view**: new volume `sbx-claude-config-...`; the old one stays on the host, unmounted |
+| `claude-byo-spike` becomes `android` (this change) | the Gradle cache is rebuilt from the baked offline cache; the debug signing key in `~/.android` is **lost from view**: uninstall the app on the phone before the next install, or copy `~/.android/debug.keystore` into the new `sbx-android-android-...` volume first |
+| Move or rename the workspace folder | lost from view: new slug |
+
+The `claude-byo` and `claude-byo-spike` steps are the only ones in this change that hide state. The blocked-key list below (`HOME`, `XDG_*`, `CLAUDE_CONFIG_DIR`, tool cache paths) keeps a project `env` line from redirecting state paths.
+
 ## Migration Plan
 
-Remove the model and effort checks and add `env` first (no bundle breaks), then move variants, then delete `claude-byo`. Rollback is a revert; volumes of the removed bundles stay on the host until the user deletes them.
+Remove the model and effort checks and add `env` first (no bundle breaks), then move variants, then delete `claude-byo`. Before the `claude-byo` step, export each session worth keeping with `claude-session`. Rollback is a revert; volumes of the removed bundles stay on the host until the user deletes them.

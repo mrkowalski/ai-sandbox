@@ -61,14 +61,33 @@ An `env = KEY=VALUE` line, in the defaults or a project config, SHALL set that v
 
 ### Requirement: Environment values are validated as data
 
-An `env` key SHALL match `[A-Z_][A-Z0-9_]*`. The launcher SHALL reject `PATH`, `SBX_*`, `LD_*`, `BASH_ENV`, `ENV`, and names ending in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, since config is committed to the repository and the sandbox holds no credentials. A value SHALL NOT contain `$`, a backtick, a newline, or a double quote. Nothing in a value SHALL be executed or expanded on the host.
+An `env` key SHALL match `[A-Z_][A-Z0-9_]*`. A value SHALL NOT contain `$`, a backtick, a newline, or a double quote. Nothing in a value SHALL be executed or expanded on the host.
+
+#### Scenario: Shell in a value
+
+- **WHEN** a line reads `env = FOO=$(id)`
+- **THEN** the launch aborts with an invalid-value error and nothing is executed
+
+### Requirement: Environment keys that govern the sandbox are blocked
+
+The launcher SHALL reject any `env` key in the blocked list: variables that locate the home directory, temp and tool state, load code or libraries into bash, node or the dynamic loader, change TLS trust, steer git or Docker, or carry a credential. A key ending in `_KEY`, `_TOKEN`, `_SECRET`, `_PASSWORD` or `_CREDENTIALS` is blocked, since config is committed and the sandbox holds no credentials.
+
+#### Scenario: Key that relocates state
+
+- **WHEN** `.sbx/config` has `env = HOME=/tmp/h` or `env = XDG_CONFIG_HOME=/tmp/c`
+- **THEN** the launch aborts naming the line and the blocked category
+
+#### Scenario: Key that injects code
+
+- **WHEN** `.sbx/config` has `env = NODE_OPTIONS=--require /workspace/x.js`
+- **THEN** the launch aborts naming the line and the blocked category
 
 #### Scenario: Credential in config
 
 - **WHEN** `.sbx/config` has `env = ANTHROPIC_API_KEY=sk-example`
 - **THEN** the launch aborts naming the line and saying credentials do not belong in config
 
-#### Scenario: Shell in a value
+#### Scenario: Ordinary key
 
-- **WHEN** a line reads `env = FOO=$(id)`
-- **THEN** the launch aborts with an invalid-value error and nothing is executed
+- **WHEN** `.sbx/config` has `env = NODE_ENV=production`
+- **THEN** the launch accepts it

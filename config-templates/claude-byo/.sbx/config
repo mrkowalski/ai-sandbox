@@ -1,0 +1,6 @@
+tools = claude
+version = claude 2.1.345
+env = CLAUDE_CODE_DISABLE_AGENT_VIEW=1
+env = CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+env = ANTHROPIC_MODEL=claude-sonnet-5-5
+env = CLAUDE_CODE_EFFORT_LEVEL=medium
